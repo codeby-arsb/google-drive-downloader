@@ -10,7 +10,7 @@ from typing import List, Optional
 # Suppress harmless third-party runtime warnings before imports
 warnings.filterwarnings("ignore")
 
-from gdrive_dl import __version__, auth, config
+from gdrive_dl import __version__, auth, config, drive
 
 
 def create_subcommand_parser() -> argparse.ArgumentParser:
@@ -21,9 +21,9 @@ def create_subcommand_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Quickstart:\n"
-            "  gdrive-dl                              # Download target configured in config.py\n"
-            "  gdrive-dl <URL>                        # Download target URL directly\n"
-            "  gdrive-dl <URL> -o /path/to/downloads  # Download to specific directory\n"
+            "  gdrive-dl                              # Inspect target configured in config.py\n"
+            "  gdrive-dl <URL>                        # Inspect target URL directly\n"
+            "  gdrive-dl <URL> -o /path/to/downloads  # Inspect with destination directory\n"
         ),
     )
 
@@ -142,22 +142,55 @@ def create_direct_parser() -> argparse.ArgumentParser:
 
 
 def run_download_workflow(cfg: config.DownloadConfig) -> int:
-    """Execute download workflow using resolved configuration."""
+    """Execute download / inspection workflow using resolved configuration."""
     if not cfg.drive_url:
         print("No Google Drive URL specified.\n")
-        print("To download, specify a target:")
+        print("To inspect or download, specify a target:")
         print("  1. Set DRIVE_URL in config.py")
         print("  2. Or pass a URL directly on the command line:")
         print("     gdrive-dl \"https://drive.google.com/drive/folders/...\"\n")
         print("Run 'gdrive-dl --help' for more options.")
         return 1
 
-    folder_display = cfg.folder_name if cfg.folder_name else "Auto-detect from Google Drive"
-    print("gdrive-dl: Download engine is not yet implemented (Phase 3).\n")
-    print(f"Target URL:        {cfg.drive_url}")
-    print(f"Destination:       {cfg.destination}")
-    print(f"Folder Name:       {folder_display}")
-    return 1
+    try:
+        # Validate URL format before attempting authentication
+        drive.parse_drive_url(cfg.drive_url)
+    except drive.InvalidDriveURLError as e:
+        print(f"Error: {e}")
+        return 1
+
+    try:
+        creds = auth.get_authenticated_credentials(allow_interactive=False)
+    except auth.AuthenticationError as e:
+        print("Google Drive Authentication Required.\n")
+        print(f"{e}\n")
+        print("Please authenticate first by running:\n  gdrive-dl login")
+        return 1
+
+    client = drive.DriveClient(credentials=creds)
+
+    try:
+        summary = client.inspect_target(
+            url_or_id=cfg.drive_url,
+            destination_root=cfg.destination,
+            folder_name_override=cfg.folder_name,
+        )
+        output = client.format_inspection_summary(summary)
+        print(output)
+        return 0
+
+    except drive.InvalidDriveURLError as e:
+        print(f"Error: {e}")
+        return 1
+    except drive.ResourceNotFoundError as e:
+        print(f"Error: {e}")
+        return 1
+    except drive.DriveError as e:
+        print(f"Drive API Error: {e}")
+        return 1
+    except Exception as e:
+        print(f"An unexpected error occurred during inspection: {e}")
+        return 1
 
 
 def cmd_login(args: argparse.Namespace) -> int:
@@ -209,8 +242,7 @@ def cmd_list(args: argparse.Namespace) -> int:
         print("No Google Drive URL specified for listing.\n")
         print("Specify a URL via CLI or config.py:\n  gdrive-dl list \"https://drive.google.com/drive/folders/...\"")
         return 1
-    print(f"gdrive-dl: Remote folder listing is not yet implemented (Phase 3). Target: {cfg.drive_url}")
-    return 1
+    return run_download_workflow(cfg)
 
 
 def cmd_config(args: argparse.Namespace) -> int:

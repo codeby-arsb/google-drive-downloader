@@ -4,23 +4,23 @@ A cross-platform command-line utility for downloading Google Drive files and fol
 
 ## Motivation & Overview
 
-Google's browser-based "Download folder" feature often bundles folder contents into split, slow, or error-prone ZIP archives. `gdrive-dl` is a lightweight, reliable, and portable CLI tool to download Google Drive files and traverse folder hierarchies directly onto your local disk using the official Google Drive API and OAuth 2.0.
+Google's browser-based "Download folder" feature often bundles folder contents into split, slow, or error-prone ZIP archives. `gdrive-dl` is designed as a lightweight, reliable, and portable CLI tool to download Google Drive files and traverse folder hierarchies directly onto your local disk using the official Google Drive API and OAuth 2.0.
 
 ### Key Highlights
 - **Frictionless Developer Experience**: Open VS Code, paste Drive URL into `config.py`, and run. Zero interactive menus.
 - **Personal Multi-Device Utility**: Designed to run seamlessly across macOS, Windows, and Linux.
-- **Two-Tier Resumable Downloads**: Automatically skips already-downloaded files and resumes partial files mid-stream using HTTP range requests.
-- **Preserves Remote Folder Hierarchy**: Reconstructs directory trees locally without browser ZIP generation.
+- **Hierarchical Remote Inspection**: Traverses remote Drive folder trees recursively and displays dry-run file/folder summaries without downloading.
+- **Two-Tier Resumable Downloads**: Automatically skips already-downloaded files and resumes partial files mid-stream using HTTP range requests (Phase 4).
 - **Security First**: Uses standard Google OAuth 2.0 with minimal read-only permissions (`drive.readonly`). Never prompts for or stores passwords.
 
 ---
 
 ## Current Status
 
-> **Development Phase**: Phase 2 — OAuth 2.0 Authentication & Simplified Configuration Workflow.
+> **Development Phase**: Phase 3 — Google Drive API Integration & Folder Traversal.
 > 
-> *OAuth authentication, local token caching, auto-refresh, and zero-menu configuration resolution are complete.*
-> *Drive API metadata resolution and download streaming are scheduled for Phase 3.*
+> *Google Drive API integration, URL parsing, metadata retrieval, recursive folder traversal, and dry-run inspection are complete.*
+> *File downloading, HTTP chunk streaming, and resume handling are scheduled for Phase 4.*
 
 ---
 
@@ -55,7 +55,7 @@ python run.py
 Command-line arguments automatically override values in `config.py`:
 
 ```bash
-# Pass URL directly
+# Inspect URL directly
 gdrive-dl "https://drive.google.com/drive/folders/2defUVW..."
 
 # Override destination
@@ -107,8 +107,8 @@ pytest
 ```text
 gdrive-dl [URL] [-o DIR] [--folder-name NAME]
 ├── login      Authenticate with Google Drive via OAuth 2.0
-├── download   Explicit download command (supports URL and flag overrides)
-├── list       List contents of a remote Google Drive folder (Phase 3)
+├── download   Explicit download / inspection command
+├── list       List contents of a remote Google Drive folder
 └── config     Inspect authentication status and active configuration
 ```
 
@@ -119,8 +119,8 @@ gdrive-dl [URL] [-o DIR] [--folder-name NAME]
 - [x] Initial project structure, packaging (`pyproject.toml`), and CLI skeleton
 - [x] Google OAuth 2.0 authentication flow, local token caching, and auto-refresh
 - [x] Simplified developer configuration workflow (`config.py`) and zero-menu execution
-- [ ] Google Drive URL parsing (files, folders) and remote folder name resolution (Phase 3)
-- [ ] Recursive folder traversal and directory structure preservation (Phase 3)
+- [x] Google Drive URL parsing (files, folders, docs, raw IDs) and remote folder name resolution
+- [x] Recursive folder traversal, pagination, and dry-run inspection
 - [ ] Resumable chunked file downloader with HTTP range requests (Phase 4)
 - [ ] Completed-file checksum/size verification and skip logic (Phase 4)
 - [ ] Terminal progress indicators, transfer speed, and ETA display (Phase 4)

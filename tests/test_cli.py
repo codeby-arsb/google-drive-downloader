@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from pathlib import Path
 import pytest
 from gdrive_dl.cli import create_subcommand_parser, main
-from gdrive_dl import auth, config
+from gdrive_dl import auth, config, drive
 
 
 def test_parser_creation():
@@ -46,8 +46,8 @@ def test_cli_no_args_empty_config(capsys, monkeypatch: pytest.MonkeyPatch):
     assert "Choose:" not in captured.out
 
 
-def test_cli_no_args_with_configured_url(capsys, monkeypatch: pytest.MonkeyPatch):
-    """Verify calling without args when DRIVE_URL is configured immediately runs download."""
+def test_cli_no_args_with_configured_url_runs_inspection(capsys, monkeypatch: pytest.MonkeyPatch):
+    """Verify calling without args when DRIVE_URL is configured runs inspection workflow."""
     monkeypatch.setattr(
         config,
         "_load_raw_user_dict",
@@ -57,33 +57,51 @@ def test_cli_no_args_with_configured_url(capsys, monkeypatch: pytest.MonkeyPatch
             "FOLDER_NAME": None,
         },
     )
-    ret = main([])
-    assert ret == 1  # Phase 3 stub returns 1
-    captured = capsys.readouterr()
-    assert "https://drive.google.com/drive/folders/from_config" in captured.out
-    assert "Auto-detect from Google Drive" in captured.out
+
+    mock_summary = drive.InspectionSummary(
+        root_item=drive.DriveItem(id="from_config", name="Event Photos", mime_type=drive.MIME_FOLDER, is_folder=True),
+        destination_path=Path("/tmp/downloads/Event Photos"),
+        total_files=2,
+        total_folders=1,
+        total_downloadable_bytes=50000000,
+    )
+
+    with patch.object(auth, "get_authenticated_credentials", return_value=MagicMock()), \
+         patch.object(drive.DriveClient, "inspect_target", return_value=mock_summary):
+        ret = main([])
+        assert ret == 0
+        captured = capsys.readouterr()
+        assert "Google Drive Inspection (Dry Run)" in captured.out
+        assert "Event Photos" in captured.out
+        assert "Total Files:              2" in captured.out
 
 
-def test_cli_direct_positional_url(capsys):
-    """Verify passing a URL directly on CLI runs download without requiring 'download' subcommand."""
-    ret = main(["https://drive.google.com/drive/folders/cli_direct_url"])
-    assert ret == 1  # Phase 3 stub
-    captured = capsys.readouterr()
-    assert "https://drive.google.com/drive/folders/cli_direct_url" in captured.out
+def test_cli_unauthenticated_shows_clean_prompt(capsys):
+    """Verify running inspection while unauthenticated shows helpful login message."""
+    with patch.object(auth, "get_authenticated_credentials", side_effect=auth.AuthenticationError("Not authenticated")):
+        ret = main(["https://drive.google.com/drive/folders/test12345"])
+        assert ret == 1
+        captured = capsys.readouterr()
+        assert "Google Drive Authentication Required" in captured.out
+        assert "gdrive-dl login" in captured.out
 
 
-def test_cli_direct_url_with_flags(capsys):
-    """Verify direct URL with -o and --folder-name flags."""
-    ret = main([
-        "https://drive.google.com/drive/folders/cli_direct_url",
-        "-o", "/tmp/custom_dir",
-        "--folder-name", "Event 2026",
-    ])
-    assert ret == 1
-    captured = capsys.readouterr()
-    assert "https://drive.google.com/drive/folders/cli_direct_url" in captured.out
-    assert "/tmp/custom_dir" in captured.out
-    assert "Event 2026" in captured.out
+def test_cli_direct_positional_url_runs_inspection(capsys):
+    """Verify passing a URL directly on CLI runs inspection."""
+    mock_summary = drive.InspectionSummary(
+        root_item=drive.DriveItem(id="cli_url_id", name="Direct Target", mime_type=drive.MIME_FOLDER, is_folder=True),
+        destination_path=Path("/tmp/downloads/Direct Target"),
+        total_files=1,
+        total_folders=1,
+    )
+
+    with patch.object(auth, "get_authenticated_credentials", return_value=MagicMock()), \
+         patch.object(drive.DriveClient, "inspect_target", return_value=mock_summary):
+        ret = main(["https://drive.google.com/drive/folders/cli_url_id"])
+        assert ret == 0
+        captured = capsys.readouterr()
+        assert "Google Drive Inspection (Dry Run)" in captured.out
+        assert "Direct Target" in captured.out
 
 
 def test_cli_login_missing_credentials(capsys):
@@ -128,7 +146,18 @@ def test_cli_config(capsys):
 
 
 def test_cli_list_subcommand(capsys):
-    """Verify list command handles target URL."""
-    ret = main(["list", "https://drive.google.com/drive/folders/12345"])
-    assert ret == 1
-    assert "Remote folder listing is not yet implemented (Phase 3)" in capsys.readouterr().out
+    """Verify list command runs inspection for target URL."""
+    mock_summary = drive.InspectionSummary(
+        root_item=drive.DriveItem(id="list_target", name="List Folder", mime_type=drive.MIME_FOLDER, is_folder=True),
+        destination_path=Path("/tmp/downloads/List Folder"),
+        total_files=5,
+        total_folders=2,
+    )
+
+    with patch.object(auth, "get_authenticated_credentials", return_value=MagicMock()), \
+         patch.object(drive.DriveClient, "inspect_target", return_value=mock_summary):
+        ret = main(["list", "https://drive.google.com/drive/folders/list_target"])
+        assert ret == 0
+        captured = capsys.readouterr()
+        assert "Google Drive Inspection (Dry Run)" in captured.out
+        assert "List Folder" in captured.out
