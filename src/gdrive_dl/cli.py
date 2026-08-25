@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 import warnings
 from typing import List, Optional
 
 # Suppress harmless third-party runtime warnings before imports
 warnings.filterwarnings("ignore")
 
-from gdrive_dl import __version__, auth, config, drive
+from gdrive_dl import __version__, auth, config, downloader, drive, utils
 
 
 def create_subcommand_parser() -> argparse.ArgumentParser:
@@ -21,9 +22,10 @@ def create_subcommand_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Quickstart:\n"
-            "  gdrive-dl                              # Inspect target configured in config.py\n"
-            "  gdrive-dl <URL>                        # Inspect target URL directly\n"
-            "  gdrive-dl <URL> -o /path/to/downloads  # Inspect with destination directory\n"
+            "  gdrive-dl                              # Download target configured in config.py\n"
+            "  gdrive-dl <URL>                        # Download target URL directly\n"
+            "  gdrive-dl <URL> -o /path/to/downloads  # Download to specific directory\n"
+            "  gdrive-dl --dry-run                    # Inspect contents without downloading\n"
         ),
     )
 
@@ -32,6 +34,11 @@ def create_subcommand_parser() -> argparse.ArgumentParser:
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Inspect remote contents and show summary without downloading",
     )
 
     subparsers = parser.add_subparsers(
@@ -76,14 +83,9 @@ def create_subcommand_parser() -> argparse.ArgumentParser:
         help="Local folder name override (overrides config.py)",
     )
     download_parser.add_argument(
-        "--no-recursive",
+        "--dry-run",
         action="store_true",
-        help="Do not traverse subfolders recursively",
-    )
-    download_parser.add_argument(
-        "--no-resume",
-        action="store_true",
-        help="Do not resume partial downloads",
+        help="Inspect remote contents and show summary without downloading",
     )
 
     # list command
@@ -138,14 +140,19 @@ def create_direct_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Local folder name override",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Inspect remote contents without downloading",
+    )
     return parser
 
 
-def run_download_workflow(cfg: config.DownloadConfig) -> int:
-    """Execute download / inspection workflow using resolved configuration."""
+def run_download_workflow(cfg: config.DownloadConfig, dry_run: bool = False) -> int:
+    """Execute download or inspection workflow using resolved configuration."""
     if not cfg.drive_url:
         print("No Google Drive URL specified.\n")
-        print("To inspect or download, specify a target:")
+        print("To download, specify a target:")
         print("  1. Set DRIVE_URL in config.py")
         print("  2. Or pass a URL directly on the command line:")
         print("     gdrive-dl \"https://drive.google.com/drive/folders/...\"\n")
@@ -170,13 +177,62 @@ def run_download_workflow(cfg: config.DownloadConfig) -> int:
     client = drive.DriveClient(credentials=creds)
 
     try:
+        # 1. Inspect remote resource & traverse hierarchy
         summary = client.inspect_target(
             url_or_id=cfg.drive_url,
             destination_root=cfg.destination,
             folder_name_override=cfg.folder_name,
         )
-        output = client.format_inspection_summary(summary)
-        print(output)
+
+        if dry_run:
+            output = client.format_inspection_summary(summary)
+            print(output)
+            return 0
+
+        # 2. Execute active resumable download
+        engine = downloader.Downloader(drive_client=client)
+        result = engine.download_tree(summary=summary, destination_root=cfg.destination)
+
+        # 3. Render final summary report
+        print("\n" + "─" * 60)
+        if result.interrupted:
+            print("Download paused.")
+            print(f"Completed:  {result.completed_files} files")
+            print(f"Skipped:    {result.skipped_files} files")
+            print(f"Downloaded: {utils.format_bytes(result.total_downloaded_bytes)}")
+            print("\nPartial files preserved. Run the same command again to resume.")
+            return 130
+
+        if result.failed_files > 0:
+            print("Download finished with errors")
+            print(f"Completed:  {result.completed_files}")
+            print(f"Skipped:    {result.skipped_files}")
+            print(f"Failed:     {result.failed_files}\n")
+            print("Failed files:")
+            for idx, (fname, err_msg) in enumerate(result.failed_items, 1):
+                print(f"  {idx}. {fname}: {err_msg}")
+            print("\nRun the same command again to retry failed files.")
+            return 1
+
+        avg_speed = (
+            result.total_downloaded_bytes / result.duration_seconds
+            if result.duration_seconds > 0
+            else 0.0
+        )
+        duration_mins = int(result.duration_seconds // 60)
+        duration_secs = int(result.duration_seconds % 60)
+        time_str = f"{duration_mins}m {duration_secs}s" if duration_mins > 0 else f"{duration_secs}s"
+
+        print("Download complete")
+        print(f"Completed:  {result.completed_files} / {result.total_files} files")
+        if result.skipped_files > 0:
+            print(f"Skipped:    {result.skipped_files} already complete / unsupported")
+        print(f"Failed:     0")
+        print(f"\nDownloaded: {utils.format_bytes(result.total_downloaded_bytes)}")
+        print(f"Time:       {time_str}")
+        print(f"Average:    {utils.format_bytes(avg_speed)}/s")
+        print(f"\nDestination:\n  {summary.destination_path}")
+        print("─" * 60)
         return 0
 
     except drive.InvalidDriveURLError as e:
@@ -189,7 +245,7 @@ def run_download_workflow(cfg: config.DownloadConfig) -> int:
         print(f"Drive API Error: {e}")
         return 1
     except Exception as e:
-        print(f"An unexpected error occurred during inspection: {e}")
+        print(f"An unexpected error occurred: {e}")
         return 1
 
 
@@ -230,8 +286,9 @@ def cmd_download(args: argparse.Namespace) -> int:
     url = getattr(args, "url", None)
     output = getattr(args, "output", None)
     folder_name = getattr(args, "folder_name", None)
+    dry_run = getattr(args, "dry_run", False)
     cfg = config.resolve_config(cli_url=url, cli_destination=output, cli_folder_name=folder_name)
-    return run_download_workflow(cfg)
+    return run_download_workflow(cfg, dry_run=dry_run)
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -242,7 +299,7 @@ def cmd_list(args: argparse.Namespace) -> int:
         print("No Google Drive URL specified for listing.\n")
         print("Specify a URL via CLI or config.py:\n  gdrive-dl list \"https://drive.google.com/drive/folders/...\"")
         return 1
-    return run_download_workflow(cfg)
+    return run_download_workflow(cfg, dry_run=True)
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -308,7 +365,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         sub_parser.parse_args(argv)
         return 0
 
-    # 3. Direct execution: gdrive-dl <URL> [-o DIR] [--folder-name NAME]
+    # 3. Direct execution: gdrive-dl <URL> [-o DIR] [--folder-name NAME] [--dry-run]
     direct_parser = create_direct_parser()
     args = direct_parser.parse_args(argv)
     cfg = config.resolve_config(
@@ -316,7 +373,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         cli_destination=args.output,
         cli_folder_name=args.folder_name,
     )
-    return run_download_workflow(cfg)
+    dry_run = getattr(args, "dry_run", False)
+    return run_download_workflow(cfg, dry_run=dry_run)
 
 
 if __name__ == "__main__":

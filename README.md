@@ -4,23 +4,23 @@ A cross-platform command-line utility for downloading Google Drive files and fol
 
 ## Motivation & Overview
 
-Google's browser-based "Download folder" feature often bundles folder contents into split, slow, or error-prone ZIP archives. `gdrive-dl` is designed as a lightweight, reliable, and portable CLI tool to download Google Drive files and traverse folder hierarchies directly onto your local disk using the official Google Drive API and OAuth 2.0.
+Google's browser-based "Download folder" feature often bundles folder contents into split, slow, or error-prone ZIP archives. `gdrive-dl` is a lightweight, reliable, and portable CLI tool to download Google Drive files and traverse folder hierarchies directly onto your local disk using the official Google Drive API and OAuth 2.0.
 
 ### Key Highlights
 - **Frictionless Developer Experience**: Open VS Code, paste Drive URL into `config.py`, and run. Zero interactive menus.
 - **Personal Multi-Device Utility**: Designed to run seamlessly across macOS, Windows, and Linux.
-- **Hierarchical Remote Inspection**: Traverses remote Drive folder trees recursively and displays dry-run file/folder summaries without downloading.
-- **Two-Tier Resumable Downloads**: Automatically skips already-downloaded files and resumes partial files mid-stream using HTTP range requests (Phase 4).
+- **Resumable Two-Tier Downloads**: Automatically skips verified completed files and resumes interrupted transfers from partial `.part` files via HTTP Range requests.
+- **Crash-Safe Manifest State**: Tracks remote file IDs, checksums, and completion states with atomic state writes.
+- **Constant Memory Footprint**: Streams chunks progressively to disk (8 MB chunks) without buffering large files in RAM.
 - **Security First**: Uses standard Google OAuth 2.0 with minimal read-only permissions (`drive.readonly`). Never prompts for or stores passwords.
 
 ---
 
 ## Current Status
 
-> **Development Phase**: Phase 3 — Google Drive API Integration & Folder Traversal.
+> **Development Phase**: Phase 4 — Resumable Download Engine & Manifest Tracking.
 > 
-> *Google Drive API integration, URL parsing, metadata retrieval, recursive folder traversal, and dry-run inspection are complete.*
-> *File downloading, HTTP chunk streaming, and resume handling are scheduled for Phase 4.*
+> *Google OAuth authentication, Drive API traversal, chunked streaming, `.part` file safety, two-tier resumption, exponential retry backoff, and manifest state tracking are fully implemented and tested.*
 
 ---
 
@@ -51,11 +51,11 @@ gdrive-dl
 python run.py
 ```
 
-### 3. CLI Override (Optional)
+### 3. CLI Override & Options (Optional)
 Command-line arguments automatically override values in `config.py`:
 
 ```bash
-# Inspect URL directly
+# Download URL directly
 gdrive-dl "https://drive.google.com/drive/folders/2defUVW..."
 
 # Override destination
@@ -63,6 +63,9 @@ gdrive-dl "https://drive.google.com/drive/folders/2defUVW..." -o "/Volumes/SSD/D
 
 # Override local folder name
 gdrive-dl "https://drive.google.com/drive/folders/2defUVW..." --folder-name "Custom Name"
+
+# Dry run inspection (inspect without downloading)
+gdrive-dl --dry-run
 ```
 
 ---
@@ -105,10 +108,10 @@ pytest
 ## CLI Commands Overview
 
 ```text
-gdrive-dl [URL] [-o DIR] [--folder-name NAME]
+gdrive-dl [URL] [-o DIR] [--folder-name NAME] [--dry-run]
 ├── login      Authenticate with Google Drive via OAuth 2.0
-├── download   Explicit download / inspection command
-├── list       List contents of a remote Google Drive folder
+├── download   Explicit download command
+├── list       List contents of a remote Google Drive folder (dry-run)
 └── config     Inspect authentication status and active configuration
 ```
 
@@ -121,9 +124,11 @@ gdrive-dl [URL] [-o DIR] [--folder-name NAME]
 - [x] Simplified developer configuration workflow (`config.py`) and zero-menu execution
 - [x] Google Drive URL parsing (files, folders, docs, raw IDs) and remote folder name resolution
 - [x] Recursive folder traversal, pagination, and dry-run inspection
-- [ ] Resumable chunked file downloader with HTTP range requests (Phase 4)
-- [ ] Completed-file checksum/size verification and skip logic (Phase 4)
-- [ ] Terminal progress indicators, transfer speed, and ETA display (Phase 4)
+- [x] Resumable chunked file downloader with HTTP Range requests
+- [x] Completed-file checksum/size verification and skip logic
+- [x] Atomic `.part` file renaming and crash-safe manifest persistence
+- [x] Exponential backoff retries and graceful Ctrl+C interruption handling
+- [ ] Multi-threaded concurrent file downloads (Future phase)
 
 ---
 

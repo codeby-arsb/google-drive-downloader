@@ -4,24 +4,24 @@
 
 ---
 
-## 1. Module Structure
+## 1. Module Structure & Boundaries
 
 ```text
 gdrive-dl/
 ├── config.py             # User configuration file (DRIVE_URL, DESTINATION, FOLDER_NAME)
-├── run.py                # Direct Python runner for VS Code execution
+├── run.py                # Direct Python runner for VS Code execution / F5 debugging
 ├── src/gdrive_dl/
-│   ├── __init__.py       # Package metadata & runtime filters
+│   ├── __init__.py       # Package metadata & warning suppression filters
 │   ├── __main__.py       # Module entry point (python -m gdrive_dl)
-│   ├── cli.py            # CLI argument parsing & zero-menu execution workflow
+│   ├── cli.py            # CLI parser, dry-run flags & execution orchestration
 │   ├── auth.py           # Google OAuth 2.0 engine, token caching & auto-refresh
-│   ├── config.py         # App directories & configuration precedence resolver
-│   ├── drive.py          # Drive API client, URL parsing & tree traversal (Phase 3)
-│   ├── downloader.py     # Chunked download engine & two-tier resume logic (Phase 4)
-│   ├── manifest.py       # Download state tracking & manifest persistence
-│   ├── progress.py       # Progress indicators, throughput & ETA calculations
+│   ├── config.py         # Cross-platform paths, app dir & precedence resolution
+│   ├── drive.py          # Drive API v3 client, URL parsing & recursive tree traversal
+│   ├── downloader.py     # Resumable chunked streaming engine, retries & atomic writes
+│   ├── manifest.py       # Persistent download state manifest with atomic updates
+│   ├── progress.py       # Progress calculations, EMA throughput & ETA estimation
 │   └── utils.py          # Path sanitization & cross-platform filesystem helpers
-├── tests/                # Automated test suite
+├── tests/                # Automated test suite (70 unit tests)
 └── docs/                 # Documentation guides
 ```
 
@@ -40,12 +40,12 @@ gdrive-dl/
 3. Run the application directly:
    - Press **F5** / **Run** on `run.py` in VS Code, or
    - Run `gdrive-dl` in your terminal.
-4. **No interactive menus**: The application immediately proceeds using the configured values.
+4. **Zero interactive menus**: The application immediately proceeds using the configured values.
 
 ### CLI Override Workflow
 Command-line arguments override values set in `config.py`:
 ```bash
-# Override URL directly
+# Download URL directly
 gdrive-dl "https://drive.google.com/drive/folders/2defUVW..."
 
 # Override URL and destination
@@ -53,70 +53,72 @@ gdrive-dl "https://drive.google.com/drive/folders/2defUVW..." -o "/Volumes/SSD/D
 
 # Override local folder name
 gdrive-dl "https://drive.google.com/drive/folders/2defUVW..." --folder-name "Custom Name"
-```
 
-### Configuration Precedence
-```text
-CLI arguments (highest)
-    ↓
-User config.py
-    ↓
-Environment variables (GDRIVE_URL, GDRIVE_DESTINATION, GDRIVE_FOLDER_NAME)
-    ↓
-Safe defaults (lowest)
+# Dry run inspection (without downloading)
+gdrive-dl --dry-run
 ```
 
 ---
 
-## 3. Remote Folder Name & Directory Structure
+## 3. Streaming & Partial File Safety (`.part`)
 
-### Remote Folder Name Auto-Detection
-When given a Google Drive folder URL:
-1. Extract the folder ID.
-2. Query the Google Drive API for the folder metadata.
-3. Retrieve the remote folder's real name (e.g., `Synergia 2025`).
-4. If `FOLDER_NAME` in config is `None`, use the remote folder name as the root local folder name.
-5. If `FOLDER_NAME` is set to a string, use the custom name as an override.
-
-### Directory Hierarchy Preservation
-The remote directory structure is preserved verbatim on disk:
-```text
-DESTINATION/
-└── <Google Drive Folder Name>/
-    ├── Subfolder A/
-    │   ├── file1.pdf
-    │   └── file2.jpg
-    ├── Subfolder B/
-    │   └── file3.zip
-    └── file4.mp4
-```
+- **Constant Memory Footprint**: Downloads are streamed in chunks (default 8 MB) directly to disk using official Google Drive API media download requests (`files().get_media()`). Large files (5 GB to 100 GB+) consume minimal RAM.
+- **`.part` File Isolation**: Active downloads write exclusively to `<destination>/<filename>.part`.
+- **Atomic Renaming**: Only when 100% of bytes have been received and verified (against remote size and MD5 checksum) is the file atomically renamed to `<destination>/<filename>` using `os.replace`.
+- This ensures an interrupted or partial download is never mistaken for a valid, completed file.
 
 ---
 
 ## 4. Two-Tier Resumable Download Strategy
 
-To guarantee that interrupted downloads can be stopped and restarted without re-downloading data, the download engine employs two layers of resumption:
+To guarantee that interrupted downloads can be stopped and restarted without re-downloading data:
 
-### 1. Completed-File Resume
-- Before initiating a download for any file, check if the destination file already exists.
-- Compare local file size and/or MD5 checksum against the Google Drive API metadata (`file.size`, `file.md5Checksum`).
-- If already complete and valid, skip the file immediately:
+### Tier 1: Completed-File Verification & Skip
+- Before downloading, check if the target destination file already exists.
+- Verify that local file size matches `item.size` and local MD5 checksum matches `item.md5_checksum` (where available).
+- If valid, mark as `"completed"` in the manifest and skip:
   ```text
-  ✓ Skipping [already completed]: Subfolder A/file1.pdf (12.4 MB)
+  ✓ Photo1.jpg [already complete]
   ```
 
-### 2. Partial-File Resume (Interrupted Downloads)
-- Active downloads write to temporary files with a `.part` extension (e.g. `file4.mp4.part`).
-- If a download is cancelled or interrupted mid-stream:
-  1. Measure existing bytes in `file4.mp4.part`.
-  2. Issue an HTTP Range request via the Drive API: `Range: bytes=<existing_bytes>-`.
-  3. Append incoming chunk bytes to the `.part` file.
-  4. Once 100% downloaded and verified, atomically rename `file4.mp4.part` to `file4.mp4`.
+### Tier 2: Mid-Stream Resumption for Partial Files
+- If an interrupted `<filename>.part` file is detected:
+  1. Inspect local size (`existing_bytes = part.stat().st_size`).
+  2. Compare remote `modified_time` and `size` with the manifest.
+  3. If the remote file changed or `.part` is oversized, restart from byte 0.
+  4. If unchanged and `0 < existing_bytes < expected_size`, open `.part` in append mode (`'ab'`).
+  5. Issue an HTTP Range request via `MediaIoBaseDownload` starting at `existing_bytes` (`Range: bytes=OFFSET-`).
+  6. Stream remaining bytes, verify integrity upon completion, and atomically rename.
 
 ---
 
-## 5. Security & Authentication Isolation
+## 5. Persistent State Manifest (`manifest.py`)
 
-- **Independent Authentication Layer (`auth.py`)**: `drive.py` and `downloader.py` obtain valid `google.oauth2.credentials.Credentials` via `auth.get_authenticated_credentials()` without knowing or managing OAuth flows.
-- **Minimum Permissions**: Uses `https://www.googleapis.com/auth/drive.readonly` (strictly read-only).
-- **Secure Local Storage**: Tokens and credentials reside outside the repository in the OS application support directory (`~/Library/Application Support/gdrive-dl/` or `%APPDATA%\gdrive-dl\`).
+- **Job Identity**: Computed deterministically as `SHA256(root_id + resolved_destination + folder_override)[:16]`.
+  - Running the same folder to the same destination reuses state.
+  - Running to a different destination creates a separate manifest.
+- **Storage Location**: Stored in the local OS application data directory (`<app_dir>/manifests/<job_id>.json`), completely outside the Git repository.
+- **Atomic Updates**: Manifest writes use a temporary file (`.json.tmp`) followed by `os.replace` to prevent corruption on crash or interruption.
+- **Tracked State**:
+  - `file_id`: Google Drive unique file identifier
+  - `name`: Remote file name
+  - `relative_path`: Preserved subfolder path
+  - `size`, `md5_checksum`, `modified_time`: Remote verification metadata
+  - `downloaded_bytes`: Progress tracker
+  - `status`: `"pending"`, `"in_progress"`, `"completed"`, `"skipped"`, `"failed"`
+  - `error_message`: Failure diagnostic if applicable
+
+---
+
+## 6. Transient Retries & Graceful Interruption
+
+- **Exponential Backoff**: Transient errors (HTTP 429, 500, 502, 503, 504, connection timeouts, socket resets) automatically retry with exponential backoff up to 5 times.
+- **Permanent Errors**: Permanent errors (404 Not Found, 403 Access Denied) fail immediately without endless retries.
+- **Ctrl+C Handling**: Captures `SIGINT`, flushes written buffers to disk, closes file handles, persists current progress in the manifest, and exits cleanly with exit code 130 and a reminder that running the command again will resume.
+
+---
+
+## 7. Google Workspace Files & Shortcuts
+
+- **Google Workspace Docs (Docs, Sheets, Slides, Forms)**: Identified via MIME type (`application/vnd.google-apps.*`). Explicitly skipped with informative notices and marked `"skipped"` in the manifest, as they require export conversions rather than raw binary streaming.
+- **Google Drive Shortcuts**: Evaluated via `shortcutDetails.targetId`. If the shortcut points to an accessible binary file, it is downloaded under the shortcut's local name. Inaccessible or folder shortcuts are reported and skipped.

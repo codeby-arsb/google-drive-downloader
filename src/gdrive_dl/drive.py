@@ -239,6 +239,13 @@ class DriveClient:
             self._service = build("drive", "v3", credentials=self.credentials, cache_discovery=False)
         return self._service
 
+    def get_media_request(self, file_id: str) -> Any:
+        """Create an HttpRequest for downloading binary media content."""
+        return self.service.files().get_media(
+            fileId=file_id,
+            supportsAllDrives=True,
+        )
+
     def get_item_metadata(self, resource_id: str) -> DriveItem:
         """Fetch metadata for a file or folder ID.
 
@@ -468,3 +475,18 @@ class DriveClient:
         lines.append("No files were downloaded. (Dry run complete)")
 
         return "\n".join(lines)
+
+
+def flatten_tree(root_node: FolderNode) -> List[DriveItem]:
+    """Recursively collect all files from a FolderNode tree in pre-order."""
+    items: List[DriveItem] = []
+
+    def collect(node: FolderNode) -> None:
+        for sub in node.subfolders:
+            collect(sub)
+        for f in node.files:
+            items.append(f)
+
+    collect(root_node)
+    return items
+
