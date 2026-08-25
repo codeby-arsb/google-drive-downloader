@@ -1,14 +1,15 @@
-"""Tests verifying CLI argument parsing and commands."""
+"""Tests verifying CLI argument parsing, execution workflows, and subcommands."""
 
 from unittest.mock import MagicMock, patch
+from pathlib import Path
 import pytest
-from gdrive_dl.cli import create_parser, main
-from gdrive_dl import auth
+from gdrive_dl.cli import create_subcommand_parser, main
+from gdrive_dl import auth, config
 
 
 def test_parser_creation():
     """Verify argument parser is configured properly."""
-    parser = create_parser()
+    parser = create_subcommand_parser()
     assert parser.prog == "gdrive-dl"
 
 
@@ -33,17 +34,61 @@ def test_cli_version(capsys):
     assert "0.1.0" in captured.out or "0.1.0" in captured.err
 
 
-def test_cli_no_args(capsys):
-    """Verify calling without args displays help."""
+def test_cli_no_args_empty_config(capsys, monkeypatch: pytest.MonkeyPatch):
+    """Verify calling without args and without configured URL gives clean guidance and no menu."""
+    monkeypatch.setattr(config, "_load_raw_user_dict", lambda *args, **kwargs: {"DRIVE_URL": ""})
     ret = main([])
-    assert ret == 0
+    assert ret == 1
     captured = capsys.readouterr()
-    assert "usage: gdrive-dl" in captured.out
+    assert "No Google Drive URL specified" in captured.out
+    assert "Set DRIVE_URL in config.py" in captured.out
+    # Verify no interactive menu prompts
+    assert "Choose:" not in captured.out
+
+
+def test_cli_no_args_with_configured_url(capsys, monkeypatch: pytest.MonkeyPatch):
+    """Verify calling without args when DRIVE_URL is configured immediately runs download."""
+    monkeypatch.setattr(
+        config,
+        "_load_raw_user_dict",
+        lambda *args, **kwargs: {
+            "DRIVE_URL": "https://drive.google.com/drive/folders/from_config",
+            "DESTINATION": "/tmp/downloads",
+            "FOLDER_NAME": None,
+        },
+    )
+    ret = main([])
+    assert ret == 1  # Phase 3 stub returns 1
+    captured = capsys.readouterr()
+    assert "https://drive.google.com/drive/folders/from_config" in captured.out
+    assert "Auto-detect from Google Drive" in captured.out
+
+
+def test_cli_direct_positional_url(capsys):
+    """Verify passing a URL directly on CLI runs download without requiring 'download' subcommand."""
+    ret = main(["https://drive.google.com/drive/folders/cli_direct_url"])
+    assert ret == 1  # Phase 3 stub
+    captured = capsys.readouterr()
+    assert "https://drive.google.com/drive/folders/cli_direct_url" in captured.out
+
+
+def test_cli_direct_url_with_flags(capsys):
+    """Verify direct URL with -o and --folder-name flags."""
+    ret = main([
+        "https://drive.google.com/drive/folders/cli_direct_url",
+        "-o", "/tmp/custom_dir",
+        "--folder-name", "Event 2026",
+    ])
+    assert ret == 1
+    captured = capsys.readouterr()
+    assert "https://drive.google.com/drive/folders/cli_direct_url" in captured.out
+    assert "/tmp/custom_dir" in captured.out
+    assert "Event 2026" in captured.out
 
 
 def test_cli_login_missing_credentials(capsys):
     """Verify login command handles missing credentials gracefully without traceback."""
-    with patch.object(auth, "login", side_effect=auth.CredentialsNotFoundError(expected_path="credentials.json")):
+    with patch.object(auth, "login", side_effect=auth.CredentialsNotFoundError(expected_path=Path("credentials.json"))):
         ret = main(["login"])
         assert ret == 1
         captured = capsys.readouterr()
@@ -78,18 +123,12 @@ def test_cli_config(capsys):
     captured = capsys.readouterr()
     assert "Google Drive Downloader Configuration" in captured.out
     assert "Authentication:" in captured.out
-    assert "OAuth Scope:" in captured.out
-    assert "Paths:" in captured.out
+    assert "Active Settings (config.py / CLI):" in captured.out
+    assert "DRIVE_URL:" in captured.out
 
 
-def test_cli_future_subcommands(capsys):
-    """Verify unimplemented commands state they belong to Phase 3."""
-    # download
-    ret_download = main(["download", "https://drive.google.com/drive/folders/12345"])
-    assert ret_download == 1
-    assert "not yet implemented (Phase 3)" in capsys.readouterr().out
-
-    # list
-    ret_list = main(["list", "https://drive.google.com/drive/folders/12345"])
-    assert ret_list == 1
-    assert "not yet implemented (Phase 3)" in capsys.readouterr().out
+def test_cli_list_subcommand(capsys):
+    """Verify list command handles target URL."""
+    ret = main(["list", "https://drive.google.com/drive/folders/12345"])
+    assert ret == 1
+    assert "Remote folder listing is not yet implemented (Phase 3)" in capsys.readouterr().out
