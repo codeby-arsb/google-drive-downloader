@@ -10,15 +10,16 @@ Google's browser-based "Download folder" feature often bundles folder contents i
 - **Personal Multi-Device Utility**: Designed to run seamlessly across macOS, Windows, and Linux environments.
 - **Reliable & Resumable**: Download large folders with direct chunk streaming, automated retry, and resumption support.
 - **Direct Filesystem Output**: Reconstructs folder trees locally without browser ZIP generation.
-- **Security First**: Uses standard Google OAuth 2.0. Never stores or prompts for Google user passwords.
+- **Security First**: Uses standard Google OAuth 2.0 with minimal read-only permissions (`drive.readonly`). Never stores or prompts for Google user passwords.
 
 ---
 
 ## Current Status
 
-> **Development Phase**: Phase 1 — Project Initialization & CLI Skeleton.
+> **Development Phase**: Phase 2 — Google OAuth 2.0 Authentication & Configuration.
 > 
-> *Core download engine, OAuth flows, and Google Drive API integration are currently under active development and have not yet been implemented.*
+> *OAuth authentication, token caching, token auto-refresh, and configuration status inspection are fully implemented.*
+> *Google Drive folder traversal and file download engines will follow in Phase 3.*
 
 ---
 
@@ -35,8 +36,8 @@ Google's browser-based "Download folder" feature often bundles folder contents i
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/your-username/gdrive-dl.git
-cd gdrive-dl
+git clone https://github.com/codeby-arsb/google-drive-downloader.git
+cd google-drive-downloader
 ```
 
 ### 2. Create and Activate Virtual Environment
@@ -65,14 +66,30 @@ pip install --upgrade pip
 pip install -e ".[dev]"
 ```
 
-### 4. Verify Installation
-```bash
-gdrive-dl --help
-```
+---
+
+## Google Authentication Setup
+
+`gdrive-dl` uses Google OAuth 2.0 desktop authentication to securely access Google Drive using your personal Google account.
+
+### Quick Setup Steps
+1. **Google Cloud Project**: Create a project in [Google Cloud Console](https://console.cloud.google.com/) and enable the **Google Drive API**.
+2. **OAuth Consent Screen**: Configure the consent screen for **External** user type with scope `.../auth/drive.readonly` and add your email as a test user.
+3. **Desktop Credentials**: Create an **OAuth client ID** with Application type **Desktop app**, download the JSON file, and save it as `credentials.json` in your configuration directory:
+   - **macOS**: `~/Library/Application Support/gdrive-dl/credentials.json`
+   - **Windows**: `%APPDATA%\gdrive-dl\credentials.json`
+   - **Linux**: `~/.config/gdrive-dl/credentials.json`
+4. **Authenticate**:
+   ```bash
+   gdrive-dl login
+   ```
+   *(Or specify custom path: `gdrive-dl login --credentials /path/to/client_secret.json`)*
+
+For detailed step-by-step instructions with troubleshooting, see [docs/auth_setup.md](docs/auth_setup.md).
 
 ---
 
-## CLI Interface (Current Skeleton)
+## CLI Interface
 
 ```text
 usage: gdrive-dl [-h] [-v] {login,download,list,config} ...
@@ -93,16 +110,16 @@ options:
 ```
 
 ### Subcommands Overview
-- `gdrive-dl login` — Authenticate and establish local OAuth tokens *(Pending Implementation)*
-- `gdrive-dl download <URL>` — Download file or folder to local destination *(Pending Implementation)*
-- `gdrive-dl list <URL>` — Inspect remote folder items without downloading *(Pending Implementation)*
-- `gdrive-dl config` — Manage user preferences and credential paths *(Pending Implementation)*
+- `gdrive-dl login` — Authenticate and establish local OAuth tokens (`token.json`)
+- `gdrive-dl config` — Inspect local configuration, credential paths, and authentication state
+- `gdrive-dl download <URL>` — Download file or folder to local destination *(Phase 3)*
+- `gdrive-dl list <URL>` — Inspect remote folder items without downloading *(Phase 3)*
 
 ---
 
 ## Running Tests
 
-Run the test suite using `pytest`:
+Run the unit test suite:
 
 ```bash
 pytest
@@ -113,7 +130,7 @@ pytest
 ## Roadmap
 
 - [x] Initial project structure, packaging (`pyproject.toml`), and CLI skeleton
-- [ ] Google OAuth 2.0 authentication flow and secure token management
+- [x] Google OAuth 2.0 authentication flow, local token caching, and auto-refresh
 - [ ] Google Drive URL parsing (files, folders, shortcuts) and API metadata resolution
 - [ ] Recursive folder traversal and directory structure preservation
 - [ ] Resumable chunked file downloader with integrity verification

@@ -1,7 +1,9 @@
 """Tests verifying CLI argument parsing and commands."""
 
+from unittest.mock import MagicMock, patch
 import pytest
 from gdrive_dl.cli import create_parser, main
+from gdrive_dl import auth
 
 
 def test_parser_creation():
@@ -19,6 +21,7 @@ def test_cli_help(capsys):
     assert "usage: gdrive-dl" in captured.out
     assert "login" in captured.out
     assert "download" in captured.out
+    assert "config" in captured.out
 
 
 def test_cli_version(capsys):
@@ -38,24 +41,55 @@ def test_cli_no_args(capsys):
     assert "usage: gdrive-dl" in captured.out
 
 
-def test_cli_subcommands(capsys):
-    """Verify subcommands execute and state they are unimplemented."""
-    # login
-    ret_login = main(["login"])
-    assert ret_login == 1
-    assert "not yet implemented" in capsys.readouterr().out
+def test_cli_login_missing_credentials(capsys):
+    """Verify login command handles missing credentials gracefully without traceback."""
+    with patch.object(auth, "login", side_effect=auth.CredentialsNotFoundError(expected_path="credentials.json")):
+        ret = main(["login"])
+        assert ret == 1
+        captured = capsys.readouterr()
+        assert "Google Drive authentication setup required" in captured.out
 
+
+def test_cli_login_success_fresh(capsys):
+    """Verify login command displays success on fresh authentication."""
+    mock_creds = MagicMock()
+    with patch.object(auth, "login", return_value=(mock_creds, True)):
+        ret = main(["login"])
+        assert ret == 0
+        captured = capsys.readouterr()
+        assert "Authentication successful" in captured.out
+        assert "Credentials saved locally" in captured.out
+
+
+def test_cli_login_success_already_authenticated(capsys):
+    """Verify login command reports already authenticated."""
+    mock_creds = MagicMock()
+    with patch.object(auth, "login", return_value=(mock_creds, False)):
+        ret = main(["login"])
+        assert ret == 0
+        captured = capsys.readouterr()
+        assert "Already authenticated with valid credentials" in captured.out
+
+
+def test_cli_config(capsys):
+    """Verify config command displays authentication and path information."""
+    ret = main(["config"])
+    assert ret == 0
+    captured = capsys.readouterr()
+    assert "Google Drive Downloader Configuration" in captured.out
+    assert "Authentication:" in captured.out
+    assert "OAuth Scope:" in captured.out
+    assert "Paths:" in captured.out
+
+
+def test_cli_future_subcommands(capsys):
+    """Verify unimplemented commands state they belong to Phase 3."""
     # download
     ret_download = main(["download", "https://drive.google.com/drive/folders/12345"])
     assert ret_download == 1
-    assert "not yet implemented" in capsys.readouterr().out
+    assert "not yet implemented (Phase 3)" in capsys.readouterr().out
 
     # list
     ret_list = main(["list", "https://drive.google.com/drive/folders/12345"])
     assert ret_list == 1
-    assert "not yet implemented" in capsys.readouterr().out
-
-    # config
-    ret_config = main(["config"])
-    assert ret_config == 1
-    assert "not yet implemented" in capsys.readouterr().out
+    assert "not yet implemented (Phase 3)" in capsys.readouterr().out
