@@ -20,9 +20,11 @@ client_secret*.json
 credentials.json
 token.json
 tokens.json
+rclone.conf
 *.pem
 *.key
 *.p12
+*.part
 
 # Environment variables & secrets
 .env

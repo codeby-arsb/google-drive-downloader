@@ -1,6 +1,3 @@
-# Core dependencies for gdrive-dl
--e .
-google-auth>=2.0.0
-google-auth-oauthlib>=1.0.0
-google-auth-httplib2>=0.2.0
-google-api-python-client>=2.0.0
+# Python Standard Library only is required for runtime.
+# Dev/test requirements:
+pytest>=7.0.0

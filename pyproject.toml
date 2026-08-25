@@ -4,45 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gdrive-dl"
-version = "0.1.0"
-description = "A reliable cross-platform command-line utility to download Google Drive files and folders."
+version = "0.2.0"
+description = "A lightweight cross-platform Python wrapper around rclone for Google Drive downloads."
 readme = "README.md"
-authors = [
-    { name = "akashramsb" }
-]
+requires-python = ">=3.8"
 license = { text = "MIT" }
-requires-python = ">=3.9"
-classifiers = [
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
-    "Environment :: Console",
-    "Topic :: Utilities",
-    "Topic :: Internet",
+authors = [
+    { name = "Akash Ram S B" }
 ]
-dependencies = [
-    "google-auth>=2.0.0",
-    "google-auth-oauthlib>=1.0.0",
-    "google-auth-httplib2>=0.2.0",
-    "google-api-python-client>=2.0.0",
-]
+dependencies = []
 
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
 ]
 
-[project.scripts]
-gdrive-dl = "gdrive_dl.cli:main"
-
-[tool.setuptools.packages.find]
-where = ["src"]
-
 [tool.pytest.ini_options]
-minversion = "7.0"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+python_functions = ["test_*"]
