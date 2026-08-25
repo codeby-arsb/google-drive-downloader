@@ -28,15 +28,16 @@ from typing import Dict, List, Optional, Tuple
 # CONFIGURATION
 # ==============================================================================
 
-# Base local destination directory (where folders will be created)
-# macOS / Linux example: "/Users/akashramsb/Downloads"
-# Windows example:       r"C:\Users\YourName\Downloads"
-BASE_PATH = "/Users/akashramsb/Downloads"
+# Base directory where downloaded folders will be stored.
+# Examples:
+#   macOS / Linux: "/path/to/download/location" or "~/Downloads"
+#   Windows:       r"C:\Users\YourName\Downloads" or r"D:\Downloads"
+BASE_PATH = "/path/to/download/location"
 
 # Google Drive URL -> local folder name
 # Add one or more folders to download in a single run.
 DOWNLOADS: Dict[str, str] = {
-    "https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD?usp=sharing": "TestFolder",
+    # "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "My Folder",
 }
 
 # Name of the rclone remote configured with Google Drive (via 'rclone config')
@@ -67,7 +68,7 @@ def extract_folder_id(url_or_id: str) -> Optional[str]:
       - https://drive.google.com/drive/u/0/folders/<FOLDER_ID>
       - https://drive.google.com/open?id=<FOLDER_ID>
       - https://drive.google.com/uc?id=<FOLDER_ID>
-      - Raw resource ID (e.g. 1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD)
+      - Raw resource ID (e.g. 1a2b3c4d5e6f7g8h9i0j_k-l)
     """
     raw = (url_or_id or "").strip()
     if not raw:
@@ -149,8 +150,8 @@ def validate_config(
     """Validate user configuration and return a list of error descriptions."""
     errors: List[str] = []
 
-    if not base_path or not str(base_path).strip():
-        errors.append("BASE_PATH is empty. Please specify a local directory in main.py.")
+    if not base_path or not str(base_path).strip() or base_path == "/path/to/download/location":
+        errors.append("BASE_PATH is empty or not configured. Please specify a local directory in main.py.")
 
     if not downloads or not isinstance(downloads, dict):
         errors.append("DOWNLOADS is empty. Please add at least one 'URL: folder_name' entry in main.py.")
@@ -195,7 +196,7 @@ def run_downloader(
     # 1. Validate configuration
     validation_errors = validate_config(base_path, downloads, remote, transfers, checkers)
     if validation_errors:
-        print("\nConfiguration Error:")
+        print("\nConfiguration Notice:")
         for err in validation_errors:
             print(f"  • {err}")
         print("\nPlease update main.py and run the script again.")

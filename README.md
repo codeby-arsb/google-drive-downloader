@@ -1,108 +1,136 @@
 # Google Drive Downloader (`gdrive-dl`)
 
-A fast, lightweight, and reliable Python wrapper around **[rclone](https://rclone.org/)** for downloading Google Drive folders directly to the local filesystem without browser-generated ZIPs.
+A fast, lightweight, and reliable Python wrapper around **[rclone](https://rclone.org/)** for downloading Google Drive folders directly to the local filesystem without browser-generated ZIP downloads.
 
 ---
 
-## Motivation & Architecture
+## What it does
 
-Downloading large Google Drive folders through a web browser is often slow and bundles files into fragmented, error-prone ZIP archives. 
+Downloading large Google Drive folders through a web browser is often slow and bundles files into fragmented, error-prone ZIP archives.
 
-This utility provides a clean, personal VS Code workflow that delegates file transfers to **rclone** — an industry-standard, high-performance cloud sync engine:
+This utility provides a clean, personal VS Code workflow that coordinates folder transfers using **rclone** — an industry-standard, high-performance cloud sync engine.
 
-- **Parallel Transfers**: Downloads multiple files simultaneously (`TRANSFERS = 8`).
-- **Resumable Transfers**: Interrupted downloads automatically resume where they left off.
-- **Skip Unchanged Files**: Files already completely downloaded are skipped automatically without re-downloading.
-- **Batch Processing**: Queue multiple Google Drive folders with custom local directory names in a single run.
+### Features
+- **Direct Downloads**: Downloads files and preserves complete subfolder hierarchies directly to local disk.
+- **Resumable Transfers**: Interrupted transfers automatically resume where they left off without restarting from scratch.
+- **Skip Unchanged Files**: Files that are already completely downloaded and unchanged are skipped automatically.
+- **Multiple Folders in One Run**: Queue multiple Google Drive folders with custom local directory names in a single run.
+- **Parallel Transfers**: Configurable simultaneous file transfers (`TRANSFERS = 8`) and parallel checkers (`CHECKERS = 8`).
+- **Live Terminal Progress**: Native rclone `--progress` displays real-time speeds, individual file progress, and overall ETA.
+- **Cross-Platform**: Works identically on macOS, Windows, and Linux.
 - **Zero Heavy Dependencies**: Uses Python standard library only.
 
 ```text
 main.py (Configuration & URL Parsing)
     ↓
-rclone subprocess (copy remote: dest --drive-root-folder-id <id>)
+rclone subprocess (rclone copy remote: dest --drive-root-folder-id <id> --progress --transfers 8 --checkers 8 --fast-list)
     ↓
 Google Drive (Multi-threaded streaming, resume, live progress)
 ```
 
 ---
 
-## Quickstart Workflow
+## Requirements
 
-### 1. Prerequisites
-Install `rclone` and link your Google Drive remote:
-
-* **macOS**: `brew install rclone` (or `sudo -v ; curl https://rclone.org/install.sh | sudo bash`)
-* **Windows**: `winget install Rclone.Rclone`
-* **Linux**: `sudo apt install rclone`
-
-Then configure your Google Drive remote named `gdrive`:
-```bash
-rclone config
-```
-*(See [docs/setup.md](docs/setup.md) for detailed step-by-step setup instructions).*
+1. **Python 3.8+**
+2. **rclone** installed and available in your system `PATH`
+3. A configured Google Drive remote in rclone (default name: `gdrive`)
 
 ---
 
-### 2. Configure `main.py`
-Open [`main.py`](main.py) in VS Code and edit the settings at the top:
+## Installation & Setup
+
+### 1. Clone the Repository
+```bash
+git clone https://github.com/codeby-arsb/google-drive-downloader.git
+cd google-drive-downloader
+```
+
+### 2. Install rclone
+* **macOS**: `brew install rclone` (or `sudo -v ; curl https://rclone.org/install.sh | sudo bash`)
+* **Windows**: `winget install Rclone.Rclone` (or download from [rclone.org](https://rclone.org/downloads/))
+* **Linux**: `sudo apt install rclone`
+
+### 3. Link Your Google Drive
+Run the interactive rclone setup in your terminal:
+```bash
+rclone config
+```
+1. Type `n` for **New remote**.
+2. **Name**: `gdrive` *(matches `RCLONE_REMOTE = "gdrive"` in `main.py`)*.
+3. **Storage type**: Type `drive` for **Google Drive**.
+4. Press `Enter` through Client ID & Client Secret (or provide your own if preferred).
+5. **Scope**: Choose `drive.readonly` (Read-only access) or press `Enter` for full access.
+6. **Auto config**: `y` (opens your web browser to sign in and authorize).
+7. Type `q` to quit config.
+
+*(See [docs/setup.md](docs/setup.md) for detailed step-by-step instructions).*
+
+---
+
+## Configuration
+
+Open [`main.py`](main.py) in VS Code and edit the configuration block at the top:
 
 ```python
-# Local base destination directory
-BASE_PATH = "/Users/akashramsb/Downloads"
+# Base directory where downloaded folders will be stored
+BASE_PATH = "~/Downloads"
 
 # Google Drive URL -> local folder name
 DOWNLOADS = {
-    "https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD?usp=sharing": "Novigo",
-    "https://drive.google.com/drive/folders/XXXXXXXX": "Synergia 2025",
+    "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "Project Assets",
+    "https://drive.google.com/drive/folders/ANOTHER_FOLDER_ID": "Event Photos",
 }
 
-# rclone remote name
+# Name of the rclone remote
 RCLONE_REMOTE = "gdrive"
 
 # Number of simultaneous file transfers
 TRANSFERS = 8
 
-# Number of parallel checkers
+# Number of parallel file checkers
 CHECKERS = 8
 ```
 
 ---
 
-### 3. Run
-Run the script directly from your terminal or press **F5** in VS Code:
+## How to Run
+
+Run directly from your terminal or press **F5** in VS Code:
 
 ```bash
 python main.py
 ```
 
-To preview transfers without downloading any files:
+### Dry Run (Preview Only)
+To inspect the files that would be downloaded without transferring any data:
 ```bash
 python main.py --dry-run
 ```
 
 ---
 
-## Multiple Downloads & Destination Layout
+## Multiple Folders & Directory Structure
 
-Each folder in `DOWNLOADS` is downloaded into its own directory under `BASE_PATH`:
+Each entry in `DOWNLOADS` is downloaded into its own folder under `BASE_PATH`:
 
 ```text
 BASE_PATH/
-├── Novigo/
+├── Project Assets/
 │   ├── Document.pdf
-│   └── Assets/
-│       └── image.png
-└── Synergia 2025/
+│   └── Branding/
+│       └── logo.png
+└── Event Photos/
     ├── Photo1.jpg
     └── Video.mp4
 ```
 
 ---
 
-## Resumption & Interruption Handling
+## Resumption & Existing Files
 
-- **Stopping a download**: Press `Ctrl+C` at any time. The process exits safely.
-- **Resuming a download**: Simply run `python main.py` again. rclone will check existing files, skip unchanged completed files, and resume the remaining items.
+- **Stopping**: Press `Ctrl+C` at any time. The script exits cleanly.
+- **Resuming**: Simply run `python main.py` again. rclone compares local files against Google Drive metadata, automatically skips unchanged completed files, and resumes downloading remaining or interrupted items.
 
 ---
 
@@ -110,10 +138,11 @@ BASE_PATH/
 
 - **macOS / Linux**:
   ```python
-  BASE_PATH = "/Users/akashramsb/Downloads"
+  BASE_PATH = "~/Downloads"
   # or
   BASE_PATH = "/Volumes/ExternalSSD/Downloads"
   ```
+
 - **Windows**:
   ```python
   BASE_PATH = r"C:\Users\YourName\Downloads"
@@ -123,16 +152,22 @@ BASE_PATH/
 
 ---
 
-## Development & Testing
+## Troubleshooting
 
-Run unit tests:
+- **`rclone was not found in your system PATH`**: Install rclone and ensure it is in your system PATH.
+- **`The rclone remote 'gdrive' was not found`**: Run `rclone config` and create a Google Drive remote named `gdrive`.
+- **`Invalid Google Drive folder URL or ID`**: Ensure the URL has the format `https://drive.google.com/drive/folders/<FOLDER_ID>` or `https://drive.google.com/open?id=<FOLDER_ID>`.
+
+---
+
+## Testing
+
+Run the automated test suite:
 ```bash
-# Create venv & install pytest
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run test suite
 pytest -v
 ```
 

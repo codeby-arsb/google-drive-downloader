@@ -62,11 +62,11 @@ Follow these simple prompts:
 1. Open [`main.py`](../main.py) in VS Code.
 2. Configure your local destination directory and Google Drive folder URLs:
    ```python
-   BASE_PATH = "/Users/akashramsb/Downloads"
+   BASE_PATH = "~/Downloads"
 
    DOWNLOADS = {
-       "https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD?usp=sharing": "TestFolder",
-       "https://drive.google.com/drive/folders/XXXXXXXX": "Synergia 2025",
+       "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "Project Assets",
+       "https://drive.google.com/drive/folders/ANOTHER_FOLDER_ID": "Event Photos",
    }
    ```
 3. Run directly:

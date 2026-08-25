@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -17,8 +17,8 @@ import main
 
 def test_extract_folder_id_standard_url():
     """Test extracting folder ID from standard Google Drive URL."""
-    url = "https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD"
-    assert main.extract_folder_id(url) == "1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD"
+    url = "https://drive.google.com/drive/folders/1abcXYZ_1234567890"
+    assert main.extract_folder_id(url) == "1abcXYZ_1234567890"
 
 
 def test_extract_folder_id_with_user_index_and_query():
@@ -35,7 +35,7 @@ def test_extract_folder_id_open_query_url():
 
 def test_extract_folder_id_raw_id():
     """Test extracting from raw ID string."""
-    raw_id = "1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD"
+    raw_id = "1abcXYZ_1234567890"
     assert main.extract_folder_id(raw_id) == raw_id
 
 
@@ -53,10 +53,10 @@ def test_extract_folder_id_invalid_urls():
 
 def test_build_rclone_command_standard(tmp_path: Path):
     """Test building standard rclone command list."""
-    dest = tmp_path / "Novigo"
+    dest = tmp_path / "MyFolder"
     cmd = main.build_rclone_command(
         remote="gdrive",
-        folder_id="1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD",
+        folder_id="1abcXYZ_1234567890",
         dest_path=dest,
         transfers=8,
         checkers=8,
@@ -69,7 +69,7 @@ def test_build_rclone_command_standard(tmp_path: Path):
         "gdrive:",
         str(dest),
         "--drive-root-folder-id",
-        "1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD",
+        "1abcXYZ_1234567890",
         "--progress",
         "--transfers",
         "8",
@@ -82,7 +82,7 @@ def test_build_rclone_command_standard(tmp_path: Path):
 
 def test_build_rclone_command_with_dry_run(tmp_path: Path):
     """Test that --dry-run is appended when dry_run=True."""
-    dest = tmp_path / "Novigo"
+    dest = tmp_path / "MyFolder"
     cmd = main.build_rclone_command(
         remote="gdrive:",  # Trailing colon should be handled cleanly
         folder_id="folder123",
@@ -131,7 +131,7 @@ def test_check_rclone_remote_exists(monkeypatch: pytest.MonkeyPatch):
 def test_validate_config_valid(tmp_path: Path):
     """Test validation with correct settings produces no errors."""
     downloads = {
-        "https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD": "TestFolder"
+        "https://drive.google.com/drive/folders/1abcXYZ_1234567890": "TestFolder"
     }
     errors = main.validate_config(
         base_path=str(tmp_path),
@@ -181,7 +181,7 @@ def test_run_downloader_rclone_missing(tmp_path: Path, capsys, monkeypatch: pyte
     monkeypatch.setattr(main, "check_rclone_installed", lambda: False)
     ret = main.run_downloader(
         base_path=str(tmp_path),
-        downloads={"https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD": "Folder"},
+        downloads={"https://drive.google.com/drive/folders/1abcXYZ_1234567890": "Folder"},
     )
     assert ret == 1
     captured = capsys.readouterr()
@@ -196,7 +196,7 @@ def test_run_downloader_remote_missing(tmp_path: Path, capsys, monkeypatch: pyte
 
     ret = main.run_downloader(
         base_path=str(tmp_path),
-        downloads={"https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD": "Folder"},
+        downloads={"https://drive.google.com/drive/folders/1abcXYZ_1234567890": "Folder"},
         remote="missing_remote",
     )
     assert ret == 1
@@ -221,8 +221,8 @@ def test_run_downloader_multiple_folders_success(tmp_path: Path, capsys, monkeyp
     monkeypatch.setattr(subprocess, "run", mock_subprocess_run)
 
     downloads = {
-        "https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD": "Novigo",
-        "https://drive.google.com/drive/folders/2ABC--XYZ9876543210": "Synergia 2025",
+        "https://drive.google.com/drive/folders/1abcXYZ_1111111111": "FolderA",
+        "https://drive.google.com/drive/folders/2defUVW_2222222222": "FolderB",
     }
 
     ret = main.run_downloader(
@@ -235,8 +235,8 @@ def test_run_downloader_multiple_folders_success(tmp_path: Path, capsys, monkeyp
 
     assert ret == 0
     assert len(executed_cmds) == 2
-    assert (tmp_path / "Novigo").is_dir()
-    assert (tmp_path / "Synergia 2025").is_dir()
+    assert (tmp_path / "FolderA").is_dir()
+    assert (tmp_path / "FolderB").is_dir()
 
     captured = capsys.readouterr()
     assert "ALL DOWNLOADS FINISHED SUCCESSFULLY" in captured.out
@@ -261,8 +261,8 @@ def test_run_downloader_one_failure_continues_subsequent(tmp_path: Path, capsys,
     monkeypatch.setattr(subprocess, "run", mock_subprocess_run)
 
     downloads = {
-        "https://drive.google.com/drive/folders/1FI--QhRRfHm9yNA5wad9hK4ZvjD_aKbD": "FailedFolder",
-        "https://drive.google.com/drive/folders/2ABC--XYZ9876543210": "SuccessfulFolder",
+        "https://drive.google.com/drive/folders/1abcXYZ_1111111111": "FailedFolder",
+        "https://drive.google.com/drive/folders/2defUVW_2222222222": "SuccessfulFolder",
     }
 
     ret = main.run_downloader(
