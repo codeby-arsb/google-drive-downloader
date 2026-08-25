@@ -1,0 +1,57 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+.eggs/
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+
+# Google OAuth & Credentials (CRITICAL - NEVER COMMIT)
+client_secret*.json
+credentials.json
+token.json
+tokens.json
+*.pem
+*.key
+*.p12
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Local configuration & state
+.gdrive_dl/
+*.manifest
+manifest.json
+downloads/
+
+# IDE & Editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Operating System files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
