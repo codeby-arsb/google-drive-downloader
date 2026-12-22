@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 from pathlib import Path
 import subprocess
 from unittest.mock import MagicMock
+import zipfile
 
 import pytest
 
@@ -179,6 +182,7 @@ def test_validate_config_invalid_url_in_downloads(tmp_path: Path):
 def test_run_downloader_rclone_missing(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch):
     """Test clean error message when rclone is not installed."""
     monkeypatch.setattr(main, "check_rclone_installed", lambda: False)
+    monkeypatch.setattr(main, "install_rclone", lambda: False)
     ret = main.run_downloader(
         base_path=str(tmp_path),
         downloads={"https://drive.google.com/drive/folders/1abcXYZ_1234567890": "Folder"},
@@ -364,6 +368,7 @@ def test_main_chooses_downloads(monkeypatch: pytest.MonkeyPatch, argv, answers, 
     """Test links from the command line, from DOWNLOADS and from the prompts."""
     calls = []
     replies = iter(answers)
+    monkeypatch.setattr(main, "prepare_environment", lambda: None)
     monkeypatch.setattr(main.sys, "argv", ["main.py", *argv])
     monkeypatch.setattr(main.sys, "stdin", MagicMock(isatty=lambda: True))
     monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
@@ -373,3 +378,60 @@ def test_main_chooses_downloads(monkeypatch: pytest.MonkeyPatch, argv, answers, 
 
     assert main.main() == 0
     assert calls == [{"base_path": expected[0], "downloads": expected[1], "dry_run": False}]
+
+
+# ==============================================================================
+# 8. First-Time Setup Tests
+# ==============================================================================
+
+@pytest.mark.parametrize("system, machine, build, program", [
+    ("Windows", "AMD64", "windows-amd64", "rclone.exe"),
+    ("Darwin", "arm64", "osx-arm64", "rclone"),
+])
+@pytest.mark.parametrize("tampered", [False, True])
+def test_install_rclone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, system, machine, build, program, tampered):
+    """Test that the right build is installed, and only when its checksum matches."""
+    name = f"rclone-v9.9.9-{build}"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as files:
+        files.writestr(f"{name}/{program}", "program")
+    archive = buffer.getvalue()
+    checksum = "0" * 64 if tampered else hashlib.sha256(archive).hexdigest()
+    base = "https://downloads.rclone.org"
+    pages = {
+        f"{base}/version.txt": b"rclone v9.9.9\n",
+        f"{base}/v9.9.9/SHA256SUMS": f"{checksum}  {name}.zip\n".encode(),
+        f"{base}/v9.9.9/{name}.zip": archive,
+    }
+    monkeypatch.setattr(main.platform, "system", lambda: system)
+    monkeypatch.setattr(main.platform, "machine", lambda: machine)
+    monkeypatch.setattr(main, "fetch", pages.__getitem__)
+    monkeypatch.setattr(main, "RCLONE_DIR", tmp_path / "bin")
+    monkeypatch.setattr(main, "check_rclone_installed", lambda: True)
+
+    assert main.install_rclone() is not tampered
+    assert (tmp_path / "bin" / program).exists() is not tampered
+
+
+def test_install_rclone_offline(monkeypatch: pytest.MonkeyPatch):
+    """Test that a failed download is reported instead of crashing."""
+    monkeypatch.setattr(main, "fetch", MagicMock(side_effect=OSError("offline")))
+    assert main.install_rclone() is False
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_sign_in(monkeypatch: pytest.MonkeyPatch, returncode):
+    """Test that a failed sign-in does not leave a broken remote behind."""
+    commands = []
+
+    def mock_run(cmd, **kwargs):
+        commands.append(cmd[1:4])
+        return MagicMock(returncode=returncode)
+
+    monkeypatch.setattr(main.sys, "stdin", MagicMock(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda prompt: "id")
+    monkeypatch.setattr(main, "getpass", lambda prompt: "secret")
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    assert main.sign_in("gdrive") is (returncode == 0)
+    assert (["config", "delete", "gdrive"] in commands) is (returncode != 0)

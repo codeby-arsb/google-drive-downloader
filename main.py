@@ -17,15 +17,21 @@ Workflow:
 from __future__ import annotations
 
 import argparse
+from getpass import getpass
+import hashlib
 import html
+import io
 import json
+import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
 import sys
 from typing import Dict, List, Optional, Tuple
 import urllib.request
+import zipfile
 
 # ==============================================================================
 # CONFIGURATION
@@ -117,6 +123,102 @@ def get_folder_name(folder_id: str, remote: str) -> Optional[str]:
     """Return the Drive folder's name, made safe for the local filesystem."""
     name = fetch_public_folder_name(folder_id) or fetch_private_folder_name(folder_id, remote) or ""
     return RE_UNSAFE_NAME_CHARS.sub("_", name).strip(" .") or None
+
+
+# ==============================================================================
+# FIRST-TIME SETUP
+# ==============================================================================
+
+# rclone is installed here when the computer does not already have it
+RCLONE_DIR = Path.home() / ".gdrive-dl"
+RCLONE_DOWNLOADS = "https://downloads.rclone.org"
+
+
+def prepare_environment() -> None:
+    """Let every rclone call find our own rclone and a sign-in file next to main.py."""
+    os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(RCLONE_DIR)
+    config = Path(__file__).resolve().parent / "rclone.conf"
+    if config.is_file():
+        os.environ["RCLONE_CONFIG"] = str(config)
+
+
+def fetch(url: str) -> bytes:
+    """Download a URL into memory."""
+    # rclone's server rejects Python's default user agent
+    request = urllib.request.Request(url, headers={"User-Agent": "gdrive-dl"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def install_rclone() -> bool:
+    """Download the latest official rclone, verify it and save it in RCLONE_DIR."""
+    system = {"Windows": "windows", "Darwin": "osx", "Linux": "linux"}.get(platform.system())
+    machine = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64", "x86": "386"}.get(
+        platform.machine().lower()
+    )
+    if not system or not machine:
+        return False
+
+    print("\nrclone is not installed. Downloading the latest version...")
+    try:
+        version = fetch(f"{RCLONE_DOWNLOADS}/version.txt").decode().split()[-1]
+        name = f"rclone-{version}-{system}-{machine}"
+        checksums = fetch(f"{RCLONE_DOWNLOADS}/{version}/SHA256SUMS").decode()
+        archive = fetch(f"{RCLONE_DOWNLOADS}/{version}/{name}.zip")
+        if f"{hashlib.sha256(archive).hexdigest()}  {name}.zip" not in checksums.splitlines():
+            print("The rclone download did not match its official checksum, so it was not installed.")
+            return False
+
+        program = "rclone.exe" if system == "windows" else "rclone"
+        RCLONE_DIR.mkdir(parents=True, exist_ok=True)
+        partial = RCLONE_DIR / f"{program}.tmp"
+        with zipfile.ZipFile(io.BytesIO(archive)) as files:
+            partial.write_bytes(files.read(f"{name}/{program}"))
+        partial.chmod(0o755)
+        partial.replace(RCLONE_DIR / program)
+    except (OSError, KeyError, IndexError, UnicodeDecodeError, zipfile.BadZipFile) as error:
+        print(f"Could not install rclone: {error}")
+        return False
+
+    print(f"Installed rclone {version} in {RCLONE_DIR}")
+    return check_rclone_installed()
+
+
+def sign_in(remote: str) -> bool:
+    """Connect rclone to Google Drive through the browser."""
+    if not sys.stdin.isatty():
+        return False
+
+    print("\nThis computer is not signed in to Google Drive yet.")
+    print("If you use this tool on another computer, the quickest way is to close this and copy")
+    print("that computer's rclone.conf next to main.py ('rclone config file' shows where it is).")
+    print("\nOtherwise, enter your Google client ID and secret. To create them, see:")
+    print("  https://rclone.org/drive/#making-your-own-client-id")
+    try:
+        client_id = input("Client ID (press Enter to cancel): ").strip()
+        client_secret = getpass("Client secret (hidden as you type): ").strip() if client_id else ""
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    if not client_id or not client_secret:
+        return False
+
+    print("\nYour browser will open. Sign in to Google and allow access.")
+    signed_in = False
+    try:
+        # rclone prints the saved sign-in to stdout, so keep that off the screen
+        signed_in = subprocess.run(
+            ["rclone", "config", "create", remote.rstrip(":"), "drive", "scope=drive.readonly",
+             f"client_id={client_id}", f"client_secret={client_secret}"],
+            stdout=subprocess.DEVNULL,
+        ).returncode == 0
+    except KeyboardInterrupt:
+        print("\nSign-in cancelled.")
+    finally:
+        if not signed_in:
+            # Remove the unfinished remote so that the next run asks again
+            subprocess.run(["rclone", "config", "delete", remote.rstrip(":")], capture_output=True)
+    return signed_in
 
 
 def check_rclone_installed() -> bool:
@@ -229,7 +331,7 @@ def run_downloader(
         return 1
 
     # 2. Check if rclone is installed
-    if not check_rclone_installed():
+    if not check_rclone_installed() and not install_rclone():
         print("\nrclone was not found in your system PATH.\n")
         print("Please install rclone and configure your Google Drive remote:")
         print("  • macOS (Homebrew): brew install rclone")
@@ -239,11 +341,12 @@ def run_downloader(
         return 1
 
     # 3. Check if rclone remote exists
-    if not check_rclone_remote(remote):
+    if not check_rclone_remote(remote) and not sign_in(remote):
         print(f"\nThe rclone remote '{remote}' was not found in your rclone configuration.\n")
         print("To configure Google Drive in rclone, run:")
         print("  rclone config")
         print(f"and create a new remote named '{remote}' with type 'drive'.")
+        print("Or copy rclone.conf from a computer that is already set up, and put it next to main.py.")
         return 1
 
     # 4. Resolve base destination path
@@ -364,6 +467,10 @@ def main() -> int:
     )
 
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        # Older Windows output encodings cannot show symbols such as the check mark
+        sys.stdout.reconfigure(errors="replace")
+    prepare_environment()
     downloads = {link: "" for link in args.links} or DOWNLOADS
     base_path = args.to or BASE_PATH
     if not downloads and not args.to and sys.stdin.isatty():
