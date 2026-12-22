@@ -16,13 +16,15 @@ Workflow:
 from __future__ import annotations
 
 import argparse
-import os
+import html
+import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 from typing import Dict, List, Optional, Tuple
+import urllib.request
 
 # ==============================================================================
 # CONFIGURATION
@@ -36,6 +38,7 @@ BASE_PATH = "/path/to/download/location"
 
 # Google Drive URL -> local folder name
 # Add one or more folders to download in a single run.
+# Leave the name as "" to use the folder's own name from Google Drive.
 DOWNLOADS: Dict[str, str] = {
     # "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "My Folder",
 }
@@ -54,10 +57,12 @@ CHECKERS = 8
 # URL PARSING & HELPERS
 # ==============================================================================
 
-# Regex patterns for extracting Google Drive folder IDs
-RE_FOLDER_URL = re.compile(r"/folders/([a-zA-Z0-9_-]+)")
-RE_OPEN_ID_URL = re.compile(r"[?&]id=([a-zA-Z0-9_-]+)")
+# Matches the ID in /folders/<id>, ?id=<id> and &id=<id>
+RE_URL_ID = re.compile(r"(?:/folders/|[?&]id=)([a-zA-Z0-9_-]+)")
 RE_RAW_ID = re.compile(r"^[a-zA-Z0-9_-]{10,120}$")
+
+# Characters that are not allowed in folder names on Windows, macOS or Linux
+RE_UNSAFE_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 def extract_folder_id(url_or_id: str) -> Optional[str]:
@@ -71,24 +76,46 @@ def extract_folder_id(url_or_id: str) -> Optional[str]:
       - Raw resource ID (e.g. 1a2b3c4d5e6f7g8h9i0j_k-l)
     """
     raw = (url_or_id or "").strip()
-    if not raw:
+    match = RE_URL_ID.search(raw)
+    if match:
+        return match.group(1)
+    return raw if RE_RAW_ID.match(raw) else None
+
+
+def fetch_public_folder_name(folder_id: str) -> Optional[str]:
+    """Read a publicly shared folder's name from its Google Drive page title."""
+    url = f"https://drive.google.com/embeddedfolderview?id={folder_id}"
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            if not response.geturl().startswith("https://drive.google.com/"):
+                return None  # Redirected to a sign-in page
+            page = response.read().decode("utf-8", errors="replace")
+    except OSError:  # Includes HTTP errors, which private folders return
         return None
+    match = re.search(r"<title>(.*?)</title>", page, re.DOTALL)
+    return html.unescape(match.group(1)).strip() if match else None
 
-    # Check for /folders/<id> pattern
-    match = RE_FOLDER_URL.search(raw)
-    if match:
-        return match.group(1)
 
-    # Check for ?id=<id> or &id=<id> pattern
-    match = RE_OPEN_ID_URL.search(raw)
-    if match:
-        return match.group(1)
+def fetch_private_folder_name(folder_id: str, remote: str) -> Optional[str]:
+    """Look up a folder's name among the folders the rclone account can see."""
+    query = "mimeType = 'application/vnd.google-apps.folder'"
+    try:
+        result = subprocess.run(
+            ["rclone", "backend", "query", f"{remote.rstrip(':')}:", query],
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        )
+        folders = json.loads(result.stdout) or []
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+    return next((f["name"] for f in folders if f["id"] == folder_id), None)
 
-    # Check for raw ID
-    if RE_RAW_ID.match(raw):
-        return raw
 
-    return None
+def get_folder_name(folder_id: str, remote: str) -> Optional[str]:
+    """Return the Drive folder's name, made safe for the local filesystem."""
+    name = fetch_public_folder_name(folder_id) or fetch_private_folder_name(folder_id, remote) or ""
+    return RE_UNSAFE_NAME_CHARS.sub("_", name).strip(" .") or None
 
 
 def check_rclone_installed() -> bool:
@@ -107,7 +134,7 @@ def check_rclone_remote(remote_name: str) -> bool:
         )
         remotes = [line.strip().rstrip(":") for line in result.stdout.splitlines() if line.strip()]
         return remote_name.rstrip(":") in remotes
-    except (subprocess.SubprocessError, FileNotFoundError, OSError):
+    except (subprocess.SubprocessError, OSError):
         return False
 
 
@@ -115,8 +142,8 @@ def build_rclone_command(
     remote: str,
     folder_id: str,
     dest_path: Path,
-    transfers: int = 8,
-    checkers: int = 8,
+    transfers: int,
+    checkers: int,
     dry_run: bool = False,
 ) -> List[str]:
     """Construct the list-based rclone command safely."""
@@ -154,15 +181,13 @@ def validate_config(
         errors.append("BASE_PATH is empty or not configured. Please specify a local directory in main.py.")
 
     if not downloads or not isinstance(downloads, dict):
-        errors.append("DOWNLOADS is empty. Please add at least one 'URL: folder_name' entry in main.py.")
+        errors.append("DOWNLOADS is empty. Please add at least one Google Drive URL in main.py.")
     else:
-        for url, name in downloads.items():
+        for url in downloads:
             if not url or not str(url).strip():
                 errors.append("DOWNLOADS contains an empty Google Drive URL.")
             elif not extract_folder_id(url):
                 errors.append(f"Invalid Google Drive folder URL or ID: '{url}'")
-            if not name or not str(name).strip():
-                errors.append(f"Local folder name is empty for URL: '{url}'")
 
     if not remote or not str(remote).strip():
         errors.append("RCLONE_REMOTE is empty. Please set the remote name (e.g. 'gdrive') in main.py.")
@@ -232,14 +257,22 @@ def run_downloader(
 
     completed_list: List[str] = []
     failed_list: List[Tuple[str, str]] = []
+    used_names = {name.strip().casefold() for name in downloads.values() if name}
 
     # 5. Process each configured download
     for idx, (url, local_folder_name) in enumerate(downloads.items(), 1):
         folder_id = extract_folder_id(url)
-        if not folder_id:
-            failed_list.append((local_folder_name, f"Invalid Drive URL: {url}"))
-            print(f"[{idx}/{len(downloads)}] Skipping invalid URL for '{local_folder_name}': {url}")
-            continue
+        if not (local_folder_name or "").strip():
+            print(f"[{idx}/{len(downloads)}] Looking up the folder name...")
+            local_folder_name = get_folder_name(folder_id, remote)
+            if not local_folder_name:
+                failed_list.append((url, "Could not read the folder name. Type a name for it in DOWNLOADS."))
+                print(f"\n✗ Could not read the folder name for: {url}\n")
+                continue
+            # Keep two different Drive folders with the same name apart
+            if local_folder_name.casefold() in used_names:
+                local_folder_name = f"{local_folder_name} ({folder_id})"
+            used_names.add(local_folder_name.casefold())
 
         dest_dir = resolved_base / local_folder_name
         dest_dir.mkdir(parents=True, exist_ok=True)

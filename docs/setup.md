@@ -65,10 +65,11 @@ Follow these simple prompts:
    BASE_PATH = "~/Downloads"
 
    DOWNLOADS = {
-       "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "Project Assets",
+       "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "",
        "https://drive.google.com/drive/folders/ANOTHER_FOLDER_ID": "Event Photos",
    }
    ```
+   Leave the name as `""` to use the folder's own name from Google Drive.
 3. Run directly:
    ```bash
    python main.py

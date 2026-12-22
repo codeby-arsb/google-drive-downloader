@@ -15,6 +15,7 @@ This utility provides a clean, personal VS Code workflow that coordinates folder
 - **Resumable Transfers**: Interrupted transfers automatically resume where they left off without restarting from scratch.
 - **Skip Unchanged Files**: Files that are already completely downloaded and unchanged are skipped automatically.
 - **Multiple Folders in One Run**: Queue multiple Google Drive folders with custom local directory names in a single run.
+- **Automatic Folder Names**: Leave the name as `""` and the folder keeps its Google Drive name.
 - **Parallel Transfers**: Configurable simultaneous file transfers (`TRANSFERS = 8`) and parallel checkers (`CHECKERS = 8`).
 - **Live Terminal Progress**: Native rclone `--progress` displays real-time speeds, individual file progress, and overall ETA.
 - **Cross-Platform**: Works identically on macOS, Windows, and Linux.
@@ -76,9 +77,9 @@ Open [`main.py`](main.py) in VS Code and edit the configuration block at the top
 # Base directory where downloaded folders will be stored
 BASE_PATH = "~/Downloads"
 
-# Google Drive URL -> local folder name
+# Google Drive URL -> local folder name ("" uses the name from Google Drive)
 DOWNLOADS = {
-    "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "Project Assets",
+    "https://drive.google.com/drive/folders/YOUR_FOLDER_ID": "",
     "https://drive.google.com/drive/folders/ANOTHER_FOLDER_ID": "Event Photos",
 }
 
@@ -157,6 +158,7 @@ BASE_PATH/
 - **`rclone was not found in your system PATH`**: Install rclone and ensure it is in your system PATH.
 - **`The rclone remote 'gdrive' was not found`**: Run `rclone config` and create a Google Drive remote named `gdrive`.
 - **`Invalid Google Drive folder URL or ID`**: Ensure the URL has the format `https://drive.google.com/drive/folders/<FOLDER_ID>` or `https://drive.google.com/open?id=<FOLDER_ID>`.
+- **`Could not read the folder name`**: The link is not public and your rclone account cannot see the folder. Check the link, or type a name for it in `DOWNLOADS`.
 
 ---
 

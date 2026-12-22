@@ -278,3 +278,69 @@ def test_run_downloader_one_failure_continues_subsequent(tmp_path: Path, capsys,
     assert "Completed: 1" in captured.out
     assert "Failed:    1" in captured.out
     assert "FailedFolder" in captured.out
+
+
+# ==============================================================================
+# 6. Automatic Folder Name Tests
+# ==============================================================================
+
+def fake_page(body: str, url: str = "https://drive.google.com/embeddedfolderview?id=x"):
+    """Build a stand-in for urlopen that returns the given page."""
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.geturl.return_value = url
+    response.read.return_value = body.encode("utf-8")
+    return lambda *args, **kwargs: response
+
+
+def test_public_folder_name(monkeypatch: pytest.MonkeyPatch):
+    """Test that the page title is used and HTML entities are decoded."""
+    monkeypatch.setattr(main.urllib.request, "urlopen", fake_page("<title>Tom &amp; Jerry</title>"))
+    assert main.fetch_public_folder_name("abc") == "Tom & Jerry"
+
+
+def test_public_folder_name_ignores_sign_in_page(monkeypatch: pytest.MonkeyPatch):
+    """Test that a sign-in page title is never used as a folder name."""
+    page = fake_page("<title>Sign in</title>", url="https://accounts.google.com/signin")
+    monkeypatch.setattr(main.urllib.request, "urlopen", page)
+    assert main.fetch_public_folder_name("abc") is None
+
+
+def test_private_folder_name(monkeypatch: pytest.MonkeyPatch):
+    """Test finding a folder by ID in rclone's query output."""
+    result = MagicMock(stdout='[{"id": "other", "name": "No"}, {"id": "abc", "name": "Yes"}]')
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: result)
+    assert main.fetch_private_folder_name("abc", "gdrive") == "Yes"
+    assert main.fetch_private_folder_name("missing", "gdrive") is None
+
+
+@pytest.mark.parametrize("drive_name, expected", [
+    ("Photos 2024", "Photos 2024"),
+    ("a/b: c?", "a_b_ c_"),
+    ("../secret", "_secret"),
+    ("..", None),
+    (None, None),
+])
+def test_get_folder_name_is_safe(monkeypatch: pytest.MonkeyPatch, drive_name, expected):
+    """Test that Drive names cannot escape BASE_PATH or break the filesystem."""
+    monkeypatch.setattr(main, "fetch_public_folder_name", lambda folder_id: None)
+    monkeypatch.setattr(main, "fetch_private_folder_name", lambda folder_id, remote: drive_name)
+    assert main.get_folder_name("abc", "gdrive") == expected
+
+
+def test_run_downloader_automatic_names(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch):
+    """Test automatic names, same-name folders, typed names and failed lookups."""
+    names = {"1aaaaaaaaaaa": "Photos", "2bbbbbbbbbbb": "Photos", "4ddddddddddd": None}
+    monkeypatch.setattr(main, "check_rclone_installed", lambda: True)
+    monkeypatch.setattr(main, "check_rclone_remote", lambda name: True)
+    monkeypatch.setattr(main, "get_folder_name", lambda folder_id, remote: names[folder_id])
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: MagicMock(returncode=0))
+
+    ret = main.run_downloader(
+        base_path=str(tmp_path),
+        downloads={"1aaaaaaaaaaa": "", "2bbbbbbbbbbb": "", "3ccccccccccc": "Typed", "4ddddddddddd": ""},
+    )
+
+    assert ret == 1
+    assert {p.name for p in tmp_path.iterdir()} == {"Photos", "Photos (2bbbbbbbbbbb)", "Typed"}
+    assert "Could not read the folder name" in capsys.readouterr().out
