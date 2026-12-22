@@ -59,6 +59,14 @@ Follow these simple prompts:
 
 ## 3. Run Google Drive Downloader
 
+Pass the link and destination:
+
+```bash
+python main.py "https://drive.google.com/drive/folders/YOUR_FOLDER_ID" --to "~/Downloads"
+```
+
+Or save them in `main.py`:
+
 1. Open [`main.py`](../main.py) in VS Code.
 2. Configure your local destination directory and Google Drive folder URLs:
    ```python
@@ -81,4 +89,4 @@ Follow these simple prompts:
 ## 4. How rclone Handles Resumes & Existing Files
 
 * **Completed Files**: rclone automatically compares local file sizes and modification timestamps against Google Drive metadata. Files that are already completely downloaded and unchanged are **skipped automatically**.
-* **Interrupted Transfers**: If you press `Ctrl+C` or lose network connection, running `python main.py` again will automatically resume downloading the remaining files.
+* **Interrupted Transfers**: If you press `Ctrl+C` or lose network connection, running the same command again will automatically resume downloading the remaining files.

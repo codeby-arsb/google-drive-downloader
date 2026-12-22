@@ -71,7 +71,7 @@ rclone config
 
 ## Configuration
 
-Open [`main.py`](main.py) in VS Code and edit the configuration block at the top:
+This is optional if you pass the link and destination when you run it. To save defaults, open [`main.py`](main.py) and edit the configuration block at the top:
 
 ```python
 # Base directory where downloaded folders will be stored
@@ -97,11 +97,15 @@ CHECKERS = 8
 
 ## How to Run
 
-Run directly from your terminal or press **F5** in VS Code:
+Pass the link and where to save it. Keep the quotes, because links contain characters that terminals treat specially:
 
 ```bash
-python main.py
+python main.py "https://drive.google.com/drive/folders/YOUR_FOLDER_ID" --to "~/Downloads"
 ```
+
+You can pass several links at once. Without `--to`, folders are saved to `BASE_PATH`.
+
+Running `python main.py` without a link (or pressing **F5** in VS Code) downloads the folders in `DOWNLOADS`. If `DOWNLOADS` is empty, it asks you to paste a link and choose a destination.
 
 ### Dry Run (Preview Only)
 To inspect the files that would be downloaded without transferring any data:
@@ -131,7 +135,7 @@ BASE_PATH/
 ## Resumption & Existing Files
 
 - **Stopping**: Press `Ctrl+C` at any time. The script exits cleanly.
-- **Resuming**: Simply run `python main.py` again. rclone compares local files against Google Drive metadata, automatically skips unchanged completed files, and resumes downloading remaining or interrupted items.
+- **Resuming**: Simply run the same command again. rclone compares local files against Google Drive metadata, automatically skips unchanged completed files, and resumes downloading remaining or interrupted items.
 
 ---
 

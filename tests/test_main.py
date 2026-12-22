@@ -344,3 +344,32 @@ def test_run_downloader_automatic_names(tmp_path: Path, capsys, monkeypatch: pyt
     assert ret == 1
     assert {p.name for p in tmp_path.iterdir()} == {"Photos", "Photos (2bbbbbbbbbbb)", "Typed"}
     assert "Could not read the folder name" in capsys.readouterr().out
+
+
+# ==============================================================================
+# 7. Command Line Tests
+# ==============================================================================
+
+LINK = "https://drive.google.com/drive/folders/1abcXYZ_1234567890?usp=sharing"
+
+
+@pytest.mark.parametrize("argv, answers, configured, expected", [
+    ([LINK, "--to", "/dest"], [], {"saved": "x"}, ("/dest", {LINK: ""})),
+    ([LINK], [], {}, ("/base", {LINK: ""})),
+    ([], [], {"saved": "x"}, ("/base", {"saved": "x"})),
+    ([], [LINK, "'/my dest'"], {}, ("/my dest", {LINK: ""})),
+    ([], [LINK, ""], {}, ("/base", {LINK: ""})),
+])
+def test_main_chooses_downloads(monkeypatch: pytest.MonkeyPatch, argv, answers, configured, expected):
+    """Test links from the command line, from DOWNLOADS and from the prompts."""
+    calls = []
+    replies = iter(answers)
+    monkeypatch.setattr(main.sys, "argv", ["main.py", *argv])
+    monkeypatch.setattr(main.sys, "stdin", MagicMock(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
+    monkeypatch.setattr(main, "BASE_PATH", "/base")
+    monkeypatch.setattr(main, "DOWNLOADS", configured)
+    monkeypatch.setattr(main, "run_downloader", lambda **kwargs: calls.append(kwargs) or 0)
+
+    assert main.main() == 0
+    assert calls == [{"base_path": expected[0], "downloads": expected[1], "dry_run": False}]

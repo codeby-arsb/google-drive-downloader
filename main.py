@@ -9,8 +9,9 @@ directly to the local filesystem with automatic resumption, live progress,
 and multi-threaded transfers.
 
 Workflow:
-  1. Configure BASE_PATH and DOWNLOADS below.
-  2. Run: python main.py
+  Run: python main.py "<Google Drive link>" --to "<destination>"
+  Without a link, it downloads the folders in DOWNLOADS below, or asks for a
+  link if DOWNLOADS is empty.
 """
 
 from __future__ import annotations
@@ -178,10 +179,10 @@ def validate_config(
     errors: List[str] = []
 
     if not base_path or not str(base_path).strip() or base_path == "/path/to/download/location":
-        errors.append("BASE_PATH is empty or not configured. Please specify a local directory in main.py.")
+        errors.append("BASE_PATH is empty or not configured. Please pass --to or set it in main.py.")
 
     if not downloads or not isinstance(downloads, dict):
-        errors.append("DOWNLOADS is empty. Please add at least one Google Drive URL in main.py.")
+        errors.append("DOWNLOADS is empty. Please pass a Google Drive link or add one in main.py.")
     else:
         for url in downloads:
             if not url or not str(url).strip():
@@ -224,7 +225,7 @@ def run_downloader(
         print("\nConfiguration Notice:")
         for err in validation_errors:
             print(f"  • {err}")
-        print("\nPlease update main.py and run the script again.")
+        print("\nPlease fix this and run the script again.")
         return 1
 
     # 2. Check if rclone is installed
@@ -304,7 +305,7 @@ def run_downloader(
         except KeyboardInterrupt:
             print("\n\n^C Download interrupted by user.")
             print(f"Partial downloads preserved in {dest_dir}.")
-            print("Run 'python main.py' again to resume.")
+            print("Run the same command again to resume.")
             return 130
         except Exception as e:
             failed_list.append((local_folder_name, str(e)))
@@ -320,7 +321,7 @@ def run_downloader(
         print("Failed folders:")
         for name, err in failed_list:
             print(f"  • {name}: {err}")
-        print("\nRun 'python main.py' again to retry failed folders.")
+        print("\nRun the same command again to retry failed folders.")
         return 1
     else:
         print(" ALL DOWNLOADS FINISHED SUCCESSFULLY")
@@ -331,6 +332,16 @@ def run_downloader(
         return 0
 
 
+def ask_for_download() -> Tuple[Dict[str, str], str]:
+    """Ask for a Google Drive link and a destination in the terminal."""
+    link = input("Google Drive link: ").strip()
+    default = "" if BASE_PATH == "/path/to/download/location" else BASE_PATH
+    hint = f" [{default}]" if default else ""
+    # Dragging a folder into the terminal can add quotes around its path
+    destination = input(f"Download to{hint}: ").strip().strip("'\"")
+    return {link: ""}, destination or default
+
+
 def main() -> int:
     """CLI entrypoint."""
     parser = argparse.ArgumentParser(
@@ -338,11 +349,14 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Quickstart:\n"
-            "  1. Edit BASE_PATH and DOWNLOADS at top of main.py\n"
-            "  2. Run: python main.py\n"
-            "  3. Run with --dry-run to preview transfers without downloading.\n"
+            '  python main.py "<Google Drive link>" --to "<destination>"\n'
+            "  Keep the quotes: links contain characters that terminals treat specially.\n"
+            "  Without a link, the folders in DOWNLOADS (top of main.py) are downloaded.\n"
+            "  If DOWNLOADS is empty, you are asked for a link and destination.\n"
         ),
     )
+    parser.add_argument("links", nargs="*", metavar="link", help="Google Drive folder link(s) to download")
+    parser.add_argument("--to", metavar="PATH", help="Where to save the folders (default: BASE_PATH)")
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -350,7 +364,15 @@ def main() -> int:
     )
 
     args = parser.parse_args()
-    return run_downloader(dry_run=args.dry_run)
+    downloads = {link: "" for link in args.links} or DOWNLOADS
+    base_path = args.to or BASE_PATH
+    if not downloads and not args.to and sys.stdin.isatty():
+        try:
+            downloads, base_path = ask_for_download()
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled.")
+            return 130
+    return run_downloader(base_path=base_path, downloads=downloads, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":
