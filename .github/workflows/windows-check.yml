@@ -1,0 +1,38 @@
+name: windows-check
+on:
+  push:
+    branches: [claude/project-thread-31tpu1]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install -q pytest && python -m pytest -q
+  fresh-pc:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download the zip like a user would
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip" -OutFile a.zip
+          Expand-Archive a.zip "C:\My Downloads"
+          Move-Item "C:\My Downloads\*" "C:\My Downloads\app"
+      - name: Hide Python and rclone, then run start.bat
+        shell: cmd
+        run: |
+          del C:\Windows\py.exe
+          set "PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0;%LOCALAPPDATA%\Microsoft\WindowsApps"
+          where python & where rclone & where winget
+          echo ==== first run, no sign-in
+          call "C:\My Downloads\app\start.bat" "https://drive.google.com/drive/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl?usp=sharing" --to "C:\out dir" --dry-run
+          echo exit %ERRORLEVEL%
+          (echo [gdrive]& echo type = drive& echo scope = drive.readonly) > "C:\My Downloads\app\rclone.conf"
+          echo ==== second run, blank sign-in file
+          call "C:\My Downloads\app\start.bat" "https://drive.google.com/drive/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl?usp=sharing" --to "C:\out dir" --dry-run
+          echo exit %ERRORLEVEL%
+          dir "C:\out dir" "%USERPROFILE%\.gdrive-dl"
+          exit /b 0
