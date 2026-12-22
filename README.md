@@ -34,10 +34,12 @@ Google Drive (Multi-threaded streaming, resume, live progress)
 ## Quick start on a new Windows PC
 
 1. On GitHub, choose **Code > Download ZIP**, then right-click the ZIP and choose **Extract All**.
-2. If another computer is already set up, copy its `rclone.conf` next to `main.py`. Run `rclone config file` on that computer to see where it is.
-3. Double-click `start.bat`, then paste the link and choose a destination.
+2. Double-click `start.bat`, then paste the link and choose a destination.
+3. The first time, your browser opens. Sign in to Google and allow access. The download then starts.
 
-`start.bat` installs Python if it is missing. The downloader then installs the latest rclone if it is missing. Without an `rclone.conf`, it asks for a [Google client ID](https://rclone.org/drive/#making-your-own-client-id) and opens your browser to sign in.
+`start.bat` installs Python if it is missing, and the downloader installs the latest rclone if it is missing.
+
+The browser sign-in uses rclone's shared Google app, which rclone says will be heavily rate limited from 1 April 2027. For faster, more reliable access, [create your own client ID](https://rclone.org/drive/#making-your-own-client-id) and set up the remote with `rclone config`. You can reuse that setup on another computer by copying its `rclone.conf` next to `main.py` (`rclone config file` shows where it is).
 
 **Keep `rclone.conf` private.** It gives access to your Google Drive. Never upload it, and delete it from computers that are not yours.
 

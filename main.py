@@ -17,7 +17,6 @@ Workflow:
 from __future__ import annotations
 
 import argparse
-from getpass import getpass
 import hashlib
 import html
 import io
@@ -190,26 +189,14 @@ def sign_in(remote: str) -> bool:
         return False
 
     print("\nThis computer is not signed in to Google Drive yet.")
-    print("If you use this tool on another computer, the quickest way is to close this and copy")
-    print("that computer's rclone.conf next to main.py ('rclone config file' shows where it is).")
-    print("\nOtherwise, enter your Google client ID and secret. To create them, see:")
-    print("  https://rclone.org/drive/#making-your-own-client-id")
-    try:
-        client_id = input("Client ID (press Enter to cancel): ").strip()
-        client_secret = getpass("Client secret (hidden as you type): ").strip() if client_id else ""
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return False
-    if not client_id or not client_secret:
-        return False
-
-    print("\nYour browser will open. Sign in to Google and allow access.")
+    print("Your browser will open. Sign in to Google and allow access, then come back here.")
+    print("Press Ctrl+C to cancel.\n")
     signed_in = False
     try:
         # rclone prints the saved sign-in to stdout, so keep that off the screen
         signed_in = subprocess.run(
             ["rclone", "config", "create", remote.rstrip(":"), "drive", "scope=drive.readonly",
-             f"client_id={client_id}", f"client_secret={client_secret}"],
+             "config_shared_client_id=true"],  # Use rclone's own Google app
             stdout=subprocess.DEVNULL,
         ).returncode == 0
     except KeyboardInterrupt:

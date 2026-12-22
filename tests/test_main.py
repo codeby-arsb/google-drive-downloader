@@ -429,8 +429,6 @@ def test_sign_in(monkeypatch: pytest.MonkeyPatch, returncode):
         return MagicMock(returncode=returncode)
 
     monkeypatch.setattr(main.sys, "stdin", MagicMock(isatty=lambda: True))
-    monkeypatch.setattr("builtins.input", lambda prompt: "id")
-    monkeypatch.setattr(main, "getpass", lambda prompt: "secret")
     monkeypatch.setattr(subprocess, "run", mock_run)
 
     assert main.sign_in("gdrive") is (returncode == 0)
